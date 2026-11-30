@@ -33,13 +33,14 @@ use std::sync::Arc;
 const LLAMA_CPP_VERSION: &str = "b9874";
 
 /// Below this much RAM, the chat server's window is capped at
-/// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 3 4B at its full 128K window has a ~3.3 GB
-/// footprint before any prompt (measured on b9874, against ~0.9 GB at 8K), which
+/// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 4 E4B at its full 128K window is ~7 GB
+/// resident before any prompt (measured on b9874, against ~5.1 GB at 8K), which
 /// is too much to take for granted on an 8 GB machine.
 const LOW_MEMORY_THRESHOLD_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
-/// The capped window on low-memory machines: ~1.4 GB footprint for the 4B.
-/// Auto-compaction needs 80K, so it does not run at this size.
+/// The capped window on low-memory machines, where the default is Gemma 4 E2B
+/// (~3.3 GB resident at this size). Auto-compaction needs 80K, so it does not
+/// run here.
 const LOW_MEMORY_CONTEXT_SIZE: u32 = 32_768;
 
 // ---------------------------------------------------------------------------
@@ -88,11 +89,9 @@ pub const DEFAULT_MODEL_ID: &str = "gemma-4-e4b";
 /// against ~3.3 GB for E2B at 32K.
 pub const LOW_MEMORY_MODEL_ID: &str = "gemma-4-e2b";
 
-/// The curated catalog: Q4_K_M GGUFs from Unsloth's ungated mirrors, so no
-/// Hugging Face auth is required. Gemma 4 comes first and is the default for new
-/// setups. The Gemma 3 entries stay because enabling Local Models persists the
-/// chosen id, so existing users keep the model they already downloaded rather
-/// than being moved onto a multi-GB download.
+/// The models the Local Models picker offers: Gemma 4, Q4_K_M GGUFs from
+/// Unsloth's ungated mirrors, so no Hugging Face auth is required. Nothing is
+/// bundled with the app; the selected model is downloaded on first use.
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: "gemma-4-e4b",
@@ -114,10 +113,18 @@ pub const CATALOG: &[CatalogModel] = &[
         context_size: 131_072,
         sha256: "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
     },
+];
+
+/// Gemma 3 models from before Gemma 4, kept only so existing setups keep
+/// working: enabling Local Models persists the chosen id, and these users
+/// already have the file on disk. They resolve through [`catalog_model`] but
+/// are never offered in the picker. Gemma 3's chat template has no tool
+/// support, so on these the agent can only chat.
+pub const LEGACY_CATALOG: &[CatalogModel] = &[
     CatalogModel {
         id: "gemma-3-4b",
-        display_name: "Gemma 3 4B",
-        description: "Google's Gemma 3 4B (4-bit). A capable general-purpose model. ~2.5 GB download.",
+        display_name: "Gemma 3 4B (legacy)",
+        description: "Legacy model from an earlier setup. It can't use the agent's tools, so the agent can only chat. Pick a Gemma 4 model to let it read and edit files.",
         repo: "unsloth/gemma-3-4b-it-GGUF",
         file: "gemma-3-4b-it-Q4_K_M.gguf",
         size_bytes: 2_489_894_016,
@@ -126,8 +133,8 @@ pub const CATALOG: &[CatalogModel] = &[
     },
     CatalogModel {
         id: "gemma-3-1b",
-        display_name: "Gemma 3 1B (tiny)",
-        description: "Google's Gemma 3 1B (4-bit). Smallest and fastest; best for low-RAM machines. ~0.8 GB download.",
+        display_name: "Gemma 3 1B (legacy)",
+        description: "Legacy model from an earlier setup. It can't use the agent's tools, so the agent can only chat. Pick a Gemma 4 model to let it read and edit files.",
         repo: "unsloth/gemma-3-1b-it-GGUF",
         file: "gemma-3-1b-it-Q4_K_M.gguf",
         size_bytes: 806_058_272,
@@ -136,8 +143,12 @@ pub const CATALOG: &[CatalogModel] = &[
     },
 ];
 
+/// Resolves a persisted model id, including [`LEGACY_CATALOG`] ids.
 pub fn catalog_model(id: &str) -> Option<&'static CatalogModel> {
-    CATALOG.iter().find(|model| model.id == id)
+    CATALOG
+        .iter()
+        .chain(LEGACY_CATALOG)
+        .find(|model| model.id == id)
 }
 
 /// The default managed embedding model.
@@ -998,10 +1009,17 @@ mod tests {
     fn catalog_resolution() {
         assert_eq!(catalog_model("gemma-4-e4b").unwrap().id, "gemma-4-e4b");
         assert_eq!(catalog_model("gemma-4-e2b").unwrap().id, "gemma-4-e2b");
-        // Ids persisted by earlier versions must keep resolving.
+        // Ids persisted by earlier versions must keep resolving, without the
+        // picker offering them.
         assert_eq!(catalog_model("gemma-3-4b").unwrap().id, "gemma-3-4b");
         assert_eq!(catalog_model("gemma-3-1b").unwrap().id, "gemma-3-1b");
         assert!(catalog_model("does-not-exist").is_none());
+        assert!(CATALOG.iter().all(|model| model.id.starts_with("gemma-4-")));
+        assert!(
+            LEGACY_CATALOG
+                .iter()
+                .all(|model| model.id.starts_with("gemma-3-"))
+        );
         assert_eq!(default_model().id, DEFAULT_MODEL_ID);
     }
 
