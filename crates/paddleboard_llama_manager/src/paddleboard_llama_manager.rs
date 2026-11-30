@@ -32,14 +32,15 @@ use std::sync::Arc;
 // llama.cpp security-advisory maintenance obligation).
 const LLAMA_CPP_VERSION: &str = "b9874";
 
-/// Context window the managed server is launched with. Modest by default so a
-/// cold start stays fast and the KV cache fits comfortably in RAM; users who
-/// point the provider at their own server are unaffected.
-const DEFAULT_CONTEXT_SIZE: u32 = 8192;
+/// Below this much RAM, the chat server's window is capped at
+/// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 3 4B at its full 128K window has a ~3.3 GB
+/// footprint before any prompt (measured on b9874, against ~0.9 GB at 8K), which
+/// is too much to take for granted on an 8 GB machine.
+const LOW_MEMORY_THRESHOLD_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
-/// Context window for the managed embedding server. EmbeddingGemma's maximum
-/// input length is 2048 tokens; chunks are sized well below this anyway.
-const EMBEDDING_CONTEXT_SIZE: u32 = 2048;
+/// The capped window on low-memory machines: ~1.4 GB footprint for the 4B.
+/// Auto-compaction needs 80K, so it does not run at this size.
+const LOW_MEMORY_CONTEXT_SIZE: u32 = 32_768;
 
 // ---------------------------------------------------------------------------
 // Model catalog
@@ -58,6 +59,10 @@ pub struct CatalogModel {
     /// GGUF file name within the repo.
     pub file: &'static str,
     pub size_bytes: u64,
+    /// The window the model was trained for (`<arch>.context_length` in the
+    /// GGUF). The managed server is launched with it, subject to
+    /// [`server_context_size`]; going past it degrades output.
+    pub context_size: u32,
     pub sha256: &'static str,
 }
 
@@ -88,6 +93,7 @@ pub const CATALOG: &[CatalogModel] = &[
         repo: "unsloth/gemma-3-4b-it-GGUF",
         file: "gemma-3-4b-it-Q4_K_M.gguf",
         size_bytes: 2_489_894_016,
+        context_size: 131_072,
         sha256: "04a43a22e8d2003deda5acc262f68ec1005fa76c735a9962a8c77042a74a7d19",
     },
     CatalogModel {
@@ -97,6 +103,7 @@ pub const CATALOG: &[CatalogModel] = &[
         repo: "unsloth/gemma-3-1b-it-GGUF",
         file: "gemma-3-1b-it-Q4_K_M.gguf",
         size_bytes: 806_058_272,
+        context_size: 32_768,
         sha256: "8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd",
     },
 ];
@@ -119,6 +126,8 @@ pub const EMBEDDING_CATALOG: &[CatalogModel] = &[CatalogModel {
     repo: "ggml-org/embeddinggemma-300m-qat-q8_0-GGUF",
     file: "embeddinggemma-300m-qat-Q8_0.gguf",
     size_bytes: 328_577_056,
+    // EmbeddingGemma's maximum input length; chunks are sized well below it.
+    context_size: 2048,
     sha256: "6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67",
 }];
 
@@ -139,6 +148,27 @@ pub fn default_model() -> &'static CatalogModel {
     catalog_model(DEFAULT_MODEL_ID)
         .or(CATALOG.first())
         .expect("the model catalog is never empty")
+}
+
+/// The window to launch a chat model's server with: the model's own trained
+/// window, capped on machines with less than [`LOW_MEMORY_THRESHOLD_BYTES`] of
+/// RAM. A `total_memory_bytes` of 0 means it couldn't be read, and is treated as
+/// enough, since sysinfo reports 0 only where it can't query the system.
+pub fn server_context_size(model: &CatalogModel, total_memory_bytes: u64) -> u32 {
+    if total_memory_bytes != 0 && total_memory_bytes < LOW_MEMORY_THRESHOLD_BYTES {
+        model.context_size.min(LOW_MEMORY_CONTEXT_SIZE)
+    } else {
+        model.context_size
+    }
+}
+
+fn total_memory_bytes() -> u64 {
+    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+
+    System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    )
+    .total_memory()
 }
 
 /// Directory holding downloaded GGUF files.
@@ -790,14 +820,16 @@ async fn run(
     let port = server::find_free_port()?;
     let handle = match slot {
         ServerSlot::Chat => {
-            server::spawn_llama_server(&binary, &model_path, port, DEFAULT_CONTEXT_SIZE)?
+            let context_size = server_context_size(&model, total_memory_bytes());
+            log::info!(
+                "starting local model {} with a {context_size}-token window",
+                model.id
+            );
+            server::spawn_llama_server(&binary, &model_path, port, context_size)?
         }
-        ServerSlot::Embedding => server::spawn_llama_embedding_server(
-            &binary,
-            &model_path,
-            port,
-            EMBEDDING_CONTEXT_SIZE,
-        )?,
+        ServerSlot::Embedding => {
+            server::spawn_llama_embedding_server(&binary, &model_path, port, model.context_size)?
+        }
     };
 
     // Store the handle only if this run is still current; otherwise let it drop
@@ -857,6 +889,46 @@ async fn run(
 
 #[cfg(test)]
 mod tests {
+    const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn chat_servers_get_the_trained_window_with_enough_memory() {
+        for model in super::CATALOG {
+            assert_eq!(
+                super::server_context_size(model, 16 * GIB),
+                model.context_size
+            );
+            assert_eq!(
+                super::server_context_size(model, 64 * GIB),
+                model.context_size
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_model_can_auto_compact_with_enough_memory() {
+        let window = super::server_context_size(super::default_model(), 16 * GIB);
+        assert!(u64::from(window) >= MIN_COMPACTION_CONTEXT_WINDOW);
+    }
+
+    #[test]
+    fn low_memory_machines_get_a_capped_window() {
+        let default = super::default_model();
+        assert_eq!(super::server_context_size(default, 8 * GIB), 32_768);
+        let tiny = super::catalog_model("gemma-3-1b").unwrap();
+        assert_eq!(super::server_context_size(tiny, 8 * GIB), tiny.context_size);
+    }
+
+    #[test]
+    fn unreadable_memory_is_treated_as_enough() {
+        let default = super::default_model();
+        assert_eq!(super::server_context_size(default, 0), default.context_size);
+    }
+
+    /// `agent::MIN_COMPACTION_CONTEXT_WINDOW`; this crate can't depend on
+    /// `agent`, so the value is repeated here.
+    const MIN_COMPACTION_CONTEXT_WINDOW: u64 = 80_000;
+
     use super::*;
 
     #[test]
@@ -1047,6 +1119,7 @@ mod tests {
                 file: "model.gguf",
                 // Length matches the bytes on disk, so the size-only check passes...
                 size_bytes: bytes.len() as u64,
+                context_size: 2048,
                 // ...but this pin is for different bytes.
                 sha256: "0000000000000000000000000000000000000000000000000000000000000000",
             };
