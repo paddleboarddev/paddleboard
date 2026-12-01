@@ -33,13 +33,14 @@ use std::sync::Arc;
 const LLAMA_CPP_VERSION: &str = "b9874";
 
 /// Below this much RAM, the chat server's window is capped at
-/// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 3 4B at its full 128K window has a ~3.3 GB
-/// footprint before any prompt (measured on b9874, against ~0.9 GB at 8K), which
+/// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 4 E4B at its full 128K window is ~7 GB
+/// resident before any prompt (measured on b9874, against ~5.1 GB at 8K), which
 /// is too much to take for granted on an 8 GB machine.
 const LOW_MEMORY_THRESHOLD_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
-/// The capped window on low-memory machines: ~1.4 GB footprint for the 4B.
-/// Auto-compaction needs 80K, so it does not run at this size.
+/// The capped window on low-memory machines, where the default is Gemma 4 E2B
+/// (~3.3 GB resident at this size). Auto-compaction needs 80K, so it does not
+/// run here.
 const LOW_MEMORY_CONTEXT_SIZE: u32 = 32_768;
 
 // ---------------------------------------------------------------------------
@@ -81,15 +82,49 @@ impl CatalogModel {
 }
 
 /// The default managed model: a capable general-purpose choice.
-pub const DEFAULT_MODEL_ID: &str = "gemma-3-4b";
+pub const DEFAULT_MODEL_ID: &str = "gemma-4-e4b";
 
-/// The curated catalog. Both entries are Gemma 3 (Q4_K_M) GGUFs from openly
-/// redistributable, ungated mirrors, so no Hugging Face auth is required.
+/// The default below [`LOW_MEMORY_THRESHOLD_BYTES`]. Gemma 4 E4B's resident size
+/// is ~5.1 GB at 8K and ~5.5 GB at 32K (weights included, measured on b9874),
+/// against ~3.3 GB for E2B at 32K.
+pub const LOW_MEMORY_MODEL_ID: &str = "gemma-4-e2b";
+
+/// The models the Local Models picker offers: Gemma 4, Q4_K_M GGUFs from
+/// Unsloth's ungated mirrors, so no Hugging Face auth is required. Nothing is
+/// bundled with the app; the selected model is downloaded on first use.
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
+        id: "gemma-4-e4b",
+        display_name: "Gemma 4 E4B",
+        description: "Google's Gemma 4 E4B (4-bit). A capable general-purpose model. ~5.0 GB download.",
+        repo: "unsloth/gemma-4-E4B-it-GGUF",
+        file: "gemma-4-E4B-it-Q4_K_M.gguf",
+        size_bytes: 4_977_171_584,
+        context_size: 131_072,
+        sha256: "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+    },
+    CatalogModel {
+        id: "gemma-4-e2b",
+        display_name: "Gemma 4 E2B",
+        description: "Google's Gemma 4 E2B (4-bit). Smaller and faster; for machines with less memory. ~3.1 GB download.",
+        repo: "unsloth/gemma-4-E2B-it-GGUF",
+        file: "gemma-4-E2B-it-Q4_K_M.gguf",
+        size_bytes: 3_106_738_272,
+        context_size: 131_072,
+        sha256: "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+    },
+];
+
+/// Gemma 3 models from before Gemma 4, kept only so existing setups keep
+/// working: enabling Local Models persists the chosen id, and these users
+/// already have the file on disk. They resolve through [`catalog_model`] but
+/// are never offered in the picker. Gemma 3's chat template has no tool
+/// support, so on these the agent can only chat.
+pub const LEGACY_CATALOG: &[CatalogModel] = &[
+    CatalogModel {
         id: "gemma-3-4b",
-        display_name: "Gemma 3 4B",
-        description: "Google's Gemma 3 4B (4-bit). A capable general-purpose model. ~2.5 GB download.",
+        display_name: "Gemma 3 4B (legacy)",
+        description: "Legacy model from an earlier setup. It can't use the agent's tools, so the agent can only chat. Pick a Gemma 4 model to let it read and edit files.",
         repo: "unsloth/gemma-3-4b-it-GGUF",
         file: "gemma-3-4b-it-Q4_K_M.gguf",
         size_bytes: 2_489_894_016,
@@ -98,8 +133,8 @@ pub const CATALOG: &[CatalogModel] = &[
     },
     CatalogModel {
         id: "gemma-3-1b",
-        display_name: "Gemma 3 1B (tiny)",
-        description: "Google's Gemma 3 1B (4-bit). Smallest and fastest; best for low-RAM machines. ~0.8 GB download.",
+        display_name: "Gemma 3 1B (legacy)",
+        description: "Legacy model from an earlier setup. It can't use the agent's tools, so the agent can only chat. Pick a Gemma 4 model to let it read and edit files.",
         repo: "unsloth/gemma-3-1b-it-GGUF",
         file: "gemma-3-1b-it-Q4_K_M.gguf",
         size_bytes: 806_058_272,
@@ -108,8 +143,12 @@ pub const CATALOG: &[CatalogModel] = &[
     },
 ];
 
+/// Resolves a persisted model id, including [`LEGACY_CATALOG`] ids.
 pub fn catalog_model(id: &str) -> Option<&'static CatalogModel> {
-    CATALOG.iter().find(|model| model.id == id)
+    CATALOG
+        .iter()
+        .chain(LEGACY_CATALOG)
+        .find(|model| model.id == id)
 }
 
 /// The default managed embedding model.
@@ -162,13 +201,34 @@ pub fn server_context_size(model: &CatalogModel, total_memory_bytes: u64) -> u32
     }
 }
 
+/// The model a new setup starts on, for a machine with `total_memory_bytes` of
+/// RAM (0 meaning unknown, treated as enough, as in [`server_context_size`]).
+pub fn default_model_id_for(total_memory_bytes: u64) -> &'static str {
+    if total_memory_bytes != 0 && total_memory_bytes < LOW_MEMORY_THRESHOLD_BYTES {
+        LOW_MEMORY_MODEL_ID
+    } else {
+        DEFAULT_MODEL_ID
+    }
+}
+
+/// [`default_model_id_for`] this machine. Settings with no model persisted fall
+/// back to this, and the Local Models picker starts on it.
+pub fn recommended_model_id() -> &'static str {
+    default_model_id_for(total_memory_bytes())
+}
+
 fn total_memory_bytes() -> u64 {
+    use std::sync::OnceLock;
     use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
-    System::new_with_specifics(
-        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
-    )
-    .total_memory()
+    // Read once: settings resolve the default model on every reload.
+    static TOTAL_MEMORY_BYTES: OnceLock<u64> = OnceLock::new();
+    *TOTAL_MEMORY_BYTES.get_or_init(|| {
+        System::new_with_specifics(
+            RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+        )
+        .total_memory()
+    })
 }
 
 /// Directory holding downloaded GGUF files.
@@ -520,7 +580,7 @@ impl LlamaManager {
                 ManagerStatus::Unsupported
             },
             desired: None,
-            selected_model: DEFAULT_MODEL_ID.to_string(),
+            selected_model: recommended_model_id().to_string(),
             server: None,
             _run_task: None,
             generation: 0,
@@ -920,6 +980,20 @@ mod tests {
     }
 
     #[test]
+    fn low_memory_machines_default_to_the_smaller_gemma_4() {
+        assert_eq!(
+            super::default_model_id_for(8 * GIB),
+            super::LOW_MEMORY_MODEL_ID
+        );
+        assert_eq!(
+            super::default_model_id_for(16 * GIB),
+            super::DEFAULT_MODEL_ID
+        );
+        assert_eq!(super::default_model_id_for(0), super::DEFAULT_MODEL_ID);
+        assert!(super::catalog_model(super::LOW_MEMORY_MODEL_ID).is_some());
+    }
+
+    #[test]
     fn unreadable_memory_is_treated_as_enough() {
         let default = super::default_model();
         assert_eq!(super::server_context_size(default, 0), default.context_size);
@@ -933,9 +1007,19 @@ mod tests {
 
     #[test]
     fn catalog_resolution() {
+        assert_eq!(catalog_model("gemma-4-e4b").unwrap().id, "gemma-4-e4b");
+        assert_eq!(catalog_model("gemma-4-e2b").unwrap().id, "gemma-4-e2b");
+        // Ids persisted by earlier versions must keep resolving, without the
+        // picker offering them.
         assert_eq!(catalog_model("gemma-3-4b").unwrap().id, "gemma-3-4b");
         assert_eq!(catalog_model("gemma-3-1b").unwrap().id, "gemma-3-1b");
         assert!(catalog_model("does-not-exist").is_none());
+        assert!(CATALOG.iter().all(|model| model.id.starts_with("gemma-4-")));
+        assert!(
+            LEGACY_CATALOG
+                .iter()
+                .all(|model| model.id.starts_with("gemma-3-"))
+        );
         assert_eq!(default_model().id, DEFAULT_MODEL_ID);
     }
 

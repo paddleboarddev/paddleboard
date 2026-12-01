@@ -137,7 +137,7 @@ impl settings::Settings for AllLanguageModelSettings {
                     crate::provider::llama_cpp::ManagedLocalModelSettings {
                         enabled: managed.enabled.unwrap_or(false),
                         model: managed.model.unwrap_or_else(|| {
-                            paddleboard_llama_manager::DEFAULT_MODEL_ID.to_string()
+                            paddleboard_llama_manager::recommended_model_id().to_string()
                         }),
                     }
                 },

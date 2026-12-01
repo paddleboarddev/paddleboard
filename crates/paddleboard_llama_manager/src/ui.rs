@@ -1,6 +1,6 @@
 use crate::{
-    CATALOG, DEFAULT_MODEL_ID, LlamaManager, ManagerStatus, catalog_model, manager,
-    model_is_downloaded,
+    CATALOG, LlamaManager, ManagerStatus, catalog_model, manager, model_is_downloaded,
+    recommended_model_id,
 };
 use fs::Fs;
 use gpui::{Entity, FontWeight, Subscription};
@@ -54,7 +54,7 @@ impl LocalModelsView {
         self.manager
             .as_ref()
             .map(|manager| manager.read(cx).selected_model().to_string())
-            .unwrap_or_else(|| DEFAULT_MODEL_ID.to_string())
+            .unwrap_or_else(|| recommended_model_id().to_string())
     }
 
     /// Persist the managed settings so the choice survives restarts. The provider
