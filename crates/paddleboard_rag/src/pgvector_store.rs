@@ -19,8 +19,8 @@ use crate::chunk::Chunk;
 use crate::store::ScoredChunk;
 
 /// pgvector column dimensionality. Must match the embedding model's output —
-/// EmbeddingGemma-300M emits 768-dim vectors. Changing the model means a schema
-/// migration on the remote store.
+/// EmbeddingGemma 2 emits 768-dim vectors, as its predecessor did. A model with
+/// a different width means a schema migration on the remote store.
 const EMBEDDING_DIM: usize = 768;
 
 pub struct PgStore {

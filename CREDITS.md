@@ -52,7 +52,7 @@ restrictions. Read it before deploying anything built on them.
 |-------|----------|--------|-------|
 | [Gemma 4 E4B / E2B](https://ai.google.dev/gemma) (`unsloth/gemma-4-*-it-GGUF`) | The managed local chat models (downloaded on demand) | Google DeepMind; GGUF conversions by [Unsloth](https://github.com/unslothai/unsloth) | Apache-2.0 |
 | [Gemma 3 4B / 1B](https://ai.google.dev/gemma) (`unsloth/gemma-3-*-it-GGUF`) | Legacy local chat models, kept for existing setups | Google DeepMind; GGUF conversions by [Unsloth](https://github.com/unslothai/unsloth) | Gemma Terms of Use |
-| [EmbeddingGemma 300M](https://ai.google.dev/gemma) (`ggml-org/embeddinggemma-300m-qat-q8_0-GGUF`) | On-device embeddings for local semantic search | Google DeepMind; GGUF conversion by ggml.ai | Gemma Terms of Use |
+| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) (`unsloth/embeddinggemma-2-GGUF`) | On-device embeddings for local semantic search (downloaded on demand) | Google DeepMind; GGUF conversion by Unsloth | Apache-2.0 |
 
 ## Tools PaddleBoard drives (installed by you)
 

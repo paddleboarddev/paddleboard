@@ -231,7 +231,7 @@ async fn index_and_search(
             continue;
         }
         let texts: Vec<String> = chunks.iter().map(|chunk| chunk.text.clone()).collect();
-        let embeddings = client.embed(EmbedKind::Document, &texts).await?;
+        let embeddings = client.embed(EmbedKind::Document { path: &file.rel_path }, &texts).await?;
         let rows: Vec<(chunk::Chunk, Vec<f32>)> = chunks
             .into_iter()
             .zip(embeddings.into_iter().map(normalize))
@@ -270,9 +270,21 @@ async fn index_and_search(
     Ok(outcome)
 }
 
+/// What a stored vector depends on besides the file's text: the embedding model
+/// and how chunks are prefixed before embedding. Folding it into the content
+/// hash makes every file look changed when either moves, so the index rebuilds
+/// itself once instead of comparing vectors from two different models. The
+/// local and Postgres stores both record only this hash, so neither needs a
+/// schema change. Bump the number when the prefixes change.
+const INDEX_FORMAT: &str = "2";
+
 fn content_hash(text: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
+    hasher.update(DEFAULT_EMBEDDING_MODEL_ID.as_bytes());
+    hasher.update([0]);
+    hasher.update(INDEX_FORMAT.as_bytes());
+    hasher.update([0]);
     hasher.update(text.as_bytes());
     hasher
         .finalize()
@@ -340,5 +352,19 @@ mod tests {
         assert_eq!(content_hash("abc"), content_hash("abc"));
         assert_ne!(content_hash("abc"), content_hash("abd"));
         assert_eq!(content_hash("abc").len(), 64);
+    }
+
+    #[test]
+    fn content_hash_depends_on_the_embedding_model() {
+        use sha2::{Digest, Sha256};
+        let text_only: String = Sha256::digest(b"abc")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_ne!(
+            content_hash("abc"),
+            text_only,
+            "indexes built before the model was part of the hash must rebuild"
+        );
     }
 }

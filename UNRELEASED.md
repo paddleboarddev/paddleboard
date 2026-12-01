@@ -12,4 +12,5 @@ section.
 - Changed: Gemma 3 models are now legacy. If you already run one it keeps working and stays selected, marked "(legacy)"; pick a Gemma 4 model in the AI provider settings to switch.
 - Improved: the local model now gets its full context window: 128K tokens (was 8K). Long agent threads on the local model are compacted instead of ending in a "start a new thread" banner. On machines with less than 16 GB of memory the window is capped at 32K, where compaction doesn't run yet.
 - Improved: Local Models run on a newer llama.cpp (b12818, was b9874). In our test a 94K-token prompt on Gemma 4 E4B took about half as long.
+- Improved: semantic search now uses EmbeddingGemma 2, which scores much higher than the previous model on code search and is Apache-2.0 licensed like the Gemma 4 chat models. It downloads (~0.31 GB) the first time you search, and each project's index rebuilds itself once on that search.
 - Fixed: the welcome guide, the tour and the sandbox picker no longer call the libkrun sandbox "bundled" or "zero-install". libkrun and libkrunfw, or Apple's `container` tool, are a one-time install for now.

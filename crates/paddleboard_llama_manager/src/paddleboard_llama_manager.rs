@@ -152,22 +152,23 @@ pub fn catalog_model(id: &str) -> Option<&'static CatalogModel> {
 }
 
 /// The default managed embedding model.
-pub const DEFAULT_EMBEDDING_MODEL_ID: &str = "embeddinggemma-300m";
+pub const DEFAULT_EMBEDDING_MODEL_ID: &str = "embeddinggemma-2";
 
 /// Embedding models, kept separate from `CATALOG` so the chat-model picker
 /// never offers a model that can't chat. Consumed by the semantic-search
 /// indexer (paddleboard_rag), not by the Local Models UI.
 pub const EMBEDDING_CATALOG: &[CatalogModel] = &[CatalogModel {
-    id: "embeddinggemma-300m",
-    display_name: "EmbeddingGemma 300M",
-    description: "Google's EmbeddingGemma (QAT, 8-bit) for local semantic search. \
-                  ~0.33 GB download.",
-    repo: "ggml-org/embeddinggemma-300m-qat-q8_0-GGUF",
-    file: "embeddinggemma-300m-qat-Q8_0.gguf",
-    size_bytes: 328_577_056,
-    // EmbeddingGemma's maximum input length; chunks are sized well below it.
+    id: "embeddinggemma-2",
+    display_name: "EmbeddingGemma 2",
+    description: "Google's EmbeddingGemma 2 (8-bit, text only) for local semantic search. \
+                  ~0.31 GB download.",
+    repo: "unsloth/embeddinggemma-2-GGUF",
+    file: "embeddinggemma-2-Q8_0.gguf",
+    size_bytes: 309_855_520,
+    // The model reads up to 8K tokens, but chunks are capped well under 2K, and a
+    // bigger window only costs memory on a server that runs alongside chat.
     context_size: 2048,
-    sha256: "6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67",
+    sha256: "6f1bd4ac6c5df7444f9cca7ca36cafe6cfa34cd6f49fefb1e0b4be8143aed8bc",
 }];
 
 pub fn embedding_catalog_model(id: &str) -> Option<&'static CatalogModel> {
@@ -1103,7 +1104,7 @@ mod tests {
             argument("--port"),
             argument("57791"),
             argument("--model"),
-            argument(&format!("{marker}/models/embeddinggemma-300m-qat-Q8_0.gguf")),
+            argument(&format!("{marker}/models/embeddinggemma-2-Q8_0.gguf")),
             argument("--ctx-size"),
             argument("2048"),
             argument("--embeddings"),
