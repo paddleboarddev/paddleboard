@@ -488,6 +488,7 @@ pub fn init(http_client: Arc<dyn HttpClient>, cx: &mut App) {
     if platform_supported() {
         cx.background_spawn(async {
             reap_stray_servers();
+            remove_superseded_files(&paths::data_dir().join("llama_cpp"));
         })
         .detach();
     }
@@ -555,6 +556,70 @@ fn reap_stray_servers() {
             log::warn!("failed to kill a stray managed llama-server (pid {pid})");
         }
     }
+}
+
+/// Model files earlier releases downloaded that nothing uses any more. The
+/// embedding model isn't user-selectable, so a replaced one is dead weight.
+/// Gemma 3 chat models are not listed: an existing setup may still run one
+/// (see [`LEGACY_CATALOG`]).
+const RETIRED_MODEL_FILES: &[&str] = &[
+    // EmbeddingGemma 300M, replaced by EmbeddingGemma 2 (#133).
+    "embeddinggemma-300m-qat-Q8_0.gguf",
+];
+
+/// Deletes what earlier releases left in `llama_dir` (the `llama_cpp` data
+/// directory): `llama-server` installs for other llama.cpp versions, and
+/// [`RETIRED_MODEL_FILES`] plus any partial download of them. Runs once at
+/// launch, after [`reap_stray_servers`]. Best-effort: a failure is logged and
+/// retried on the next launch.
+///
+/// Only directories named like a llama.cpp release tag (`b` and digits) are
+/// touched, so `models/` and anything a user put there are left alone. If an
+/// older PaddleBoard is running at the same time, its server keeps working
+/// (an open binary survives deletion on macOS and Linux) and that version
+/// re-downloads its install the next time it starts one.
+fn remove_superseded_files(llama_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(llama_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_llama_cpp_tag(name) || name == LLAMA_CPP_VERSION {
+            continue;
+        }
+        if !entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
+            continue;
+        }
+        let path = entry.path();
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => log::info!("removed superseded llama.cpp install {path:?}"),
+            Err(error) => {
+                log::warn!("failed to remove superseded llama.cpp install {path:?}: {error}")
+            }
+        }
+    }
+
+    let models_dir = llama_dir.join("models");
+    for file in RETIRED_MODEL_FILES {
+        for name in [file.to_string(), format!("{file}.partial")] {
+            let path = models_dir.join(name);
+            match std::fs::remove_file(&path) {
+                Ok(()) => log::info!("removed retired model file {path:?}"),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => log::warn!("failed to remove retired model file {path:?}: {error}"),
+            }
+        }
+    }
+}
+
+/// Whether `name` looks like a llama.cpp release tag such as `b12818`.
+fn is_llama_cpp_tag(name: &str) -> bool {
+    name.strip_prefix('b').is_some_and(|digits| {
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// The global manager, if [`init`] has run.
@@ -951,6 +1016,69 @@ async fn run(
 #[cfg(test)]
 mod tests {
     const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn superseded_installs_and_retired_models_are_removed() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let llama_dir = temp_dir.path();
+        let models = llama_dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        for version in ["b9874", super::LLAMA_CPP_VERSION] {
+            let server_dir = llama_dir.join(version).join(format!("llama-{version}"));
+            std::fs::create_dir_all(&server_dir).unwrap();
+            std::fs::write(server_dir.join("llama-server"), "binary").unwrap();
+        }
+        std::fs::create_dir_all(llama_dir.join("backup")).unwrap();
+        std::fs::create_dir_all(llama_dir.join("b12x")).unwrap();
+        std::fs::write(llama_dir.join("b1234"), "a file, not an install").unwrap();
+        for file in [
+            "embeddinggemma-300m-qat-Q8_0.gguf",
+            "embeddinggemma-300m-qat-Q8_0.gguf.partial",
+            "embeddinggemma-2-Q8_0.gguf",
+            "gemma-3-4b-it-Q4_K_M.gguf",
+            "gemma-4-E4B-it-Q4_K_M.gguf",
+        ] {
+            std::fs::write(models.join(file), "weights").unwrap();
+        }
+
+        super::remove_superseded_files(llama_dir);
+
+        assert!(!llama_dir.join("b9874").exists());
+        assert!(llama_dir.join(super::LLAMA_CPP_VERSION).is_dir());
+        assert!(llama_dir.join("backup").is_dir());
+        assert!(llama_dir.join("b12x").is_dir());
+        assert!(llama_dir.join("b1234").is_file());
+        assert!(!models.join("embeddinggemma-300m-qat-Q8_0.gguf").exists());
+        assert!(
+            !models
+                .join("embeddinggemma-300m-qat-Q8_0.gguf.partial")
+                .exists()
+        );
+        for kept in [
+            "embeddinggemma-2-Q8_0.gguf",
+            "gemma-3-4b-it-Q4_K_M.gguf",
+            "gemma-4-E4B-it-Q4_K_M.gguf",
+        ] {
+            assert!(models.join(kept).is_file(), "{kept} should be kept");
+        }
+
+        // A missing directory is not an error.
+        super::remove_superseded_files(&llama_dir.join("missing"));
+    }
+
+    #[test]
+    fn retired_models_are_not_in_any_catalog() {
+        for file in super::RETIRED_MODEL_FILES {
+            assert!(
+                super::CATALOG
+                    .iter()
+                    .chain(super::LEGACY_CATALOG)
+                    .chain(super::EMBEDDING_CATALOG)
+                    .all(|model| model.file != *file),
+                "{file} is retired but still in a catalog"
+            );
+        }
+    }
 
     #[test]
     fn chat_servers_get_the_trained_window_with_enough_memory() {
