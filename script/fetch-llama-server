@@ -13,7 +13,7 @@
 # Usage: script/fetch-llama-server <macos-arm64|linux-x64|linux-arm64> <dest-dir>
 set -euo pipefail
 
-LLAMA_CPP_TAG="b9874"
+LLAMA_CPP_TAG="b12818"
 
 target="${1:-}"
 dest="${2:-}"
@@ -25,15 +25,15 @@ fi
 case "$target" in
     macos-arm64)
         asset="llama-${LLAMA_CPP_TAG}-bin-macos-arm64.tar.gz"
-        sha="6ad88c0f70c4731200e514132043b08894238beebf1a8e80e2b14a0ebecd1cb8"
+        sha="b05fc72e0ed39d343f7e955d3fc67087ea56e161dc0cfb462f5f0163af372234"
         ;;
     linux-x64)
         asset="llama-${LLAMA_CPP_TAG}-bin-ubuntu-x64.tar.gz"
-        sha="5a3304b45428c12e8a81709b741d3770fa10d333d663c3c8039456fa9dd447bd"
+        sha="faaf0008785a151c4dcca27a48c39ee977c857e6161d1a4db11f3796d80f0ec8"
         ;;
     linux-arm64)
         asset="llama-${LLAMA_CPP_TAG}-bin-ubuntu-arm64.tar.gz"
-        sha="33ad52ddaac26ffc965d41a4a485346ad57aa1a08c22916a47637dc273f007ec"
+        sha="c1668434991b3d4d2859bd13e99b91e30f949d12512a26eca7e3be022f22976d"
         ;;
     *)
         echo "unknown target: $target (expected macos-arm64, linux-x64, or linux-arm64)" >&2

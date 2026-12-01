@@ -30,7 +30,7 @@ use std::sync::Arc;
 // at runtime so security patches can ship without a full app release. Until then
 // the bundled binary is patched by cutting a new app release (see PR notes on the
 // llama.cpp security-advisory maintenance obligation).
-const LLAMA_CPP_VERSION: &str = "b9874";
+const LLAMA_CPP_VERSION: &str = "b12818";
 
 /// Below this much RAM, the chat server's window is capped at
 /// [`LOW_MEMORY_CONTEXT_SIZE`]. Gemma 4 E4B at its full 128K window is ~7 GB
@@ -313,18 +313,18 @@ fn server_bin_name() -> &'static str {
 fn current_target_asset() -> Option<ServerAsset> {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     return Some(ServerAsset {
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b9874/llama-b9874-bin-macos-arm64.tar.gz",
-        sha256: "6ad88c0f70c4731200e514132043b08894238beebf1a8e80e2b14a0ebecd1cb8",
+        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12818/llama-b12818-bin-macos-arm64.tar.gz",
+        sha256: "b05fc72e0ed39d343f7e955d3fc67087ea56e161dc0cfb462f5f0163af372234",
     });
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     return Some(ServerAsset {
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b9874/llama-b9874-bin-ubuntu-x64.tar.gz",
-        sha256: "5a3304b45428c12e8a81709b741d3770fa10d333d663c3c8039456fa9dd447bd",
+        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12818/llama-b12818-bin-ubuntu-x64.tar.gz",
+        sha256: "faaf0008785a151c4dcca27a48c39ee977c857e6161d1a4db11f3796d80f0ec8",
     });
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     return Some(ServerAsset {
-        url: "https://github.com/ggml-org/llama.cpp/releases/download/b9874/llama-b9874-bin-ubuntu-arm64.tar.gz",
-        sha256: "33ad52ddaac26ffc965d41a4a485346ad57aa1a08c22916a47637dc273f007ec",
+        url: "https://github.com/ggml-org/llama.cpp/releases/download/b12818/llama-b12818-bin-ubuntu-arm64.tar.gz",
+        sha256: "c1668434991b3d4d2859bd13e99b91e30f949d12512a26eca7e3be022f22976d",
     });
     #[cfg(not(any(
         all(target_os = "macos", target_arch = "aarch64"),
@@ -1097,7 +1097,7 @@ mod tests {
 
         // The exact shape of the observed orphans: data-dir binary + data-dir model.
         let orphan = vec![
-            argument(&format!("{marker}/b9874/llama-b9874/llama-server")),
+            argument(&format!("{marker}/b12818/llama-b12818/llama-server")),
             argument("--host"),
             argument("127.0.0.1"),
             argument("--port"),
@@ -1132,7 +1132,7 @@ mod tests {
             argument("/bin/sh"),
             argument("-c"),
             argument("\"$0\" \"$@\" &"),
-            argument(&format!("{marker}/b9874/llama-b9874/llama-server")),
+            argument(&format!("{marker}/b12818/llama-b12818/llama-server")),
             argument("--model"),
             argument(&format!("{marker}/models/gemma-3-4b-it-Q4_K_M.gguf")),
         ];
