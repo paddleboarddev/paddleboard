@@ -560,8 +560,8 @@ fn reap_stray_servers() {
 
 /// Model files earlier releases downloaded that nothing uses any more. The
 /// embedding model isn't user-selectable, so a replaced one is dead weight.
-/// Gemma 3 chat models are not listed: an existing setup may still run one
-/// (see [`LEGACY_CATALOG`]).
+/// Gemma 3 chat models are not listed: an existing setup may still run one, so
+/// they go only after a switch (see [`remove_legacy_chat_models`]).
 const RETIRED_MODEL_FILES: &[&str] = &[
     // EmbeddingGemma 300M, replaced by EmbeddingGemma 2 (#133).
     "embeddinggemma-300m-qat-Q8_0.gguf",
@@ -602,14 +602,36 @@ fn remove_superseded_files(llama_dir: &Path) {
         }
     }
 
-    let models_dir = llama_dir.join("models");
-    for file in RETIRED_MODEL_FILES {
+    remove_model_files(
+        &llama_dir.join("models"),
+        RETIRED_MODEL_FILES.iter().copied(),
+    );
+}
+
+/// Deletes the Gemma 3 GGUFs in `models_dir`. Called only once a Gemma 4 chat
+/// server is ready: the picker no longer offers Gemma 3, so after a switch the
+/// file can never be used again. Waiting for a running Gemma 4 server, rather
+/// than reading the selected id, is deliberate: before the settings file has
+/// loaded the selection is the default (Gemma 4) even for a Gemma 3 user,
+/// but a server only starts once settings say Local Models are on, and then
+/// the model comes from the same settings.
+fn remove_legacy_chat_models(models_dir: &Path) {
+    remove_model_files(models_dir, LEGACY_CATALOG.iter().map(|model| model.file));
+}
+
+fn frees_legacy_chat_models(slot: ServerSlot, model: &CatalogModel) -> bool {
+    slot == ServerSlot::Chat && CATALOG.iter().any(|current| current.id == model.id)
+}
+
+/// Removes each of `files`, and any partial download of it, from `models_dir`.
+fn remove_model_files<'a>(models_dir: &Path, files: impl IntoIterator<Item = &'a str>) {
+    for file in files {
         for name in [file.to_string(), format!("{file}.partial")] {
             let path = models_dir.join(name);
             match std::fs::remove_file(&path) {
-                Ok(()) => log::info!("removed retired model file {path:?}"),
+                Ok(()) => log::info!("removed unused model file {path:?}"),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => log::warn!("failed to remove retired model file {path:?}: {error}"),
+                Err(error) => log::warn!("failed to remove unused model file {path:?}: {error}"),
             }
         }
     }
@@ -1010,6 +1032,10 @@ async fn run(
             cx.notify();
         }
     })?;
+    if frees_legacy_chat_models(slot, &model) {
+        cx.background_spawn(async { remove_legacy_chat_models(&models_dir()) })
+            .detach();
+    }
     Ok(())
 }
 
@@ -1064,6 +1090,47 @@ mod tests {
 
         // A missing directory is not an error.
         super::remove_superseded_files(&llama_dir.join("missing"));
+    }
+
+    #[test]
+    fn legacy_chat_models_are_removed_and_current_ones_kept() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let models = temp_dir.path();
+        let mut kept: Vec<&str> = super::CATALOG.iter().map(|model| model.file).collect();
+        kept.extend(super::EMBEDDING_CATALOG.iter().map(|model| model.file));
+        for model in super::LEGACY_CATALOG {
+            std::fs::write(models.join(model.file), "weights").unwrap();
+            std::fs::write(models.join(format!("{}.partial", model.file)), "half").unwrap();
+        }
+        for file in &kept {
+            std::fs::write(models.join(file), "weights").unwrap();
+        }
+
+        super::remove_legacy_chat_models(models);
+
+        for model in super::LEGACY_CATALOG {
+            assert!(
+                !models.join(model.file).exists(),
+                "{} should be gone",
+                model.file
+            );
+            assert!(!models.join(format!("{}.partial", model.file)).exists());
+        }
+        for file in kept {
+            assert!(models.join(file).is_file(), "{file} should be kept");
+        }
+    }
+
+    #[test]
+    fn only_a_gemma_4_chat_server_frees_legacy_models() {
+        use super::ServerSlot::{Chat, Embedding};
+        for model in super::CATALOG {
+            assert!(super::frees_legacy_chat_models(Chat, model));
+            assert!(!super::frees_legacy_chat_models(Embedding, model));
+        }
+        for model in super::LEGACY_CATALOG.iter().chain(super::EMBEDDING_CATALOG) {
+            assert!(!super::frees_legacy_chat_models(Chat, model));
+        }
     }
 
     #[test]
