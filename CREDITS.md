@@ -101,6 +101,7 @@ Code we ship inside this repository, with its original license retained:
 | Source | Used for | Author | License |
 |--------|----------|--------|---------|
 | [tree-sitter-dockerfile](https://github.com/camdencheek/tree-sitter-dockerfile) | Dockerfile grammar — C source vendored under `crates/tree-sitter-dockerfile/` | Camden Cheek | MIT (full text at [`crates/tree-sitter-dockerfile/LICENSE`](crates/tree-sitter-dockerfile/LICENSE)) |
+| [block](https://github.com/SSheldon/rust-block) 0.1.6 | Rust bindings for Apple's Objective-C blocks, patched under `corgi-patches/block/` to fix an uninhabited extern static (rust-lang/rust#74840) | Steven Sheldon | MIT (full text at [`corgi-patches/block/LICENSE`](corgi-patches/block/LICENSE); upstream declares MIT in `Cargo.toml` but ships no license file, so this is the text the same author uses in [rust-objc](https://github.com/SSheldon/rust-objc/blob/master/LICENSE.txt)) |
 
 ---
 
