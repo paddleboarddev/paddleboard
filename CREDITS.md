@@ -28,7 +28,7 @@ their licenses travel with every download:
 
 | Project | Used for | Author | License |
 |---------|----------|--------|---------|
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) (pinned `b9874`) | The inference server behind **Local Models** — the `llama-server` binary and its libraries | ggml.ai and contributors | MIT |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) (pinned `b12818`) | The inference server behind **Local Models** — the `llama-server` binary and its libraries | ggml.ai and contributors | MIT |
 | [Lilex](https://github.com/mishamyrt/Lilex) | PaddleBoard's monospace UI/editor face (`.ZedMono` resolves to it) — `assets/fonts/lilex/` | Misha Myrt | [OFL-1.1](assets/fonts/lilex/OFL.txt) |
 | [IBM Plex Sans](https://github.com/IBM/plex) | PaddleBoard's UI sans face (`.ZedSans` resolves to it) — `assets/fonts/ibm-plex-sans/` | IBM | [OFL-1.1](assets/fonts/ibm-plex-sans/license.txt) |
 | [dugite-native](https://github.com/desktop/dugite-native) | The `git` binary shipped at `Contents/MacOS/git`, so git works without a system install | GitHub / the Git project | GPL-2.0 |
