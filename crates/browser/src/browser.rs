@@ -324,13 +324,6 @@ struct BrowserElement {
     url: String,
 }
 
-impl IntoElement for BrowserElement {
-    type Element = Self;
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for BrowserElement {
     type RequestLayoutState = ();
     type PrepaintState = ();

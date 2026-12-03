@@ -8,7 +8,7 @@ use anyhow::Result;
 use git::Oid;
 use git::repository::{Branch, Contributor, LogOrder, LogSource};
 use git::stash::StashEntry;
-use git_ui::commit_view::CommitView;
+use git_ui::commit_view::{CommitView, CommitViewOptions};
 use gpui::{
     Action, AnyElement, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle,
     Focusable, IntoElement, Pixels, Render, SharedString, Subscription, Task, WeakEntity, Window,
@@ -329,7 +329,14 @@ impl ManifestPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        CommitView::open(sha, repository, self.workspace.clone(), None, None, window, cx);
+        CommitView::open(
+            sha,
+            repository,
+            self.workspace.clone(),
+            CommitViewOptions::default(),
+            window,
+            cx,
+        );
     }
 
     fn open_stash(
@@ -343,8 +350,10 @@ impl ManifestPanel {
             entry.oid.to_string(),
             repository,
             self.workspace.clone(),
-            Some(entry.index),
-            None,
+            CommitViewOptions {
+                stash: Some(entry.index),
+                ..CommitViewOptions::default()
+            },
             window,
             cx,
         );
