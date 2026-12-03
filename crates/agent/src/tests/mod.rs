@@ -612,15 +612,10 @@ async fn test_thinking_allowed_when_model_cannot_disable_thinking(cx: &mut TestA
 
 #[gpui::test]
 async fn test_system_prompt(cx: &mut TestAppContext) {
-    let ThreadTest {
-        fake,
-        thread,
-        project_context,
-        ..
-    } = setup(cx, TestModel::Fake).await;
+    let ThreadTest { fake, thread, .. } = setup(cx, TestModel::Fake).await;
 
-    project_context.update(cx, |project_context, _cx| {
-        project_context.shell = "test-shell".into()
+    let shell = thread.read_with(cx, |thread, cx| {
+        crate::sandboxing::terminal_shell_name(thread.project().read(cx), cx)
     });
     thread.update(cx, |thread, _| thread.add_tool(EchoTool));
     thread
@@ -645,7 +640,7 @@ async fn test_system_prompt(cx: &mut TestAppContext) {
         panic!("Expected text content");
     };
     assert!(
-        system_prompt.contains("test-shell"),
+        system_prompt.contains(&format!("Default Shell: {shell}")),
         "unexpected system message: {:?}",
         system_message
     );
@@ -3583,7 +3578,7 @@ async fn test_refusal(cx: &mut TestAppContext) {
     // If the model refuses to continue, the thread should remove all the messages after the last user message.
     fake.send_last_event(
         &model,
-        LanguageModelCompletionEvent::Stop(StopReason::Refusal),
+        LanguageModelCompletionEvent::Stop(StopReason::Refusal(None)),
     );
     let events = events.collect::<Vec<_>>().await;
     assert_eq!(stop_events(events), vec![acp_v2::StopReason::Refusal]);
@@ -4197,6 +4192,79 @@ async fn test_title_generation(cx: &mut TestAppContext) {
     send.collect::<Vec<_>>().await;
     thread.read_with(cx, |thread, _| {
         assert_eq!(thread.title(), Some("Hello world".into()))
+    });
+}
+
+#[gpui::test]
+async fn test_title_generation_disabled_by_settings(cx: &mut TestAppContext) {
+    let ThreadTest {
+        model,
+        fake,
+        thread,
+        ..
+    } = setup(cx, TestModel::Fake).await;
+
+    let set_auto_generate_thread_titles = |enabled, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let mut settings = agent_settings::AgentSettings::get_global(cx).clone();
+            settings.auto_generate_thread_titles = enabled;
+            agent_settings::AgentSettings::override_global(settings, cx);
+        })
+    };
+    set_auto_generate_thread_titles(false, cx);
+
+    let summary_model = fake.model("summary");
+    thread.update(cx, |thread, cx| {
+        thread.set_summarization_model(Some(summary_model.clone()), cx)
+    });
+
+    let send = thread
+        .update(cx, |thread, cx| {
+            thread.send(ClientUserMessageId::new(), ["Hello"], cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    fake.send_last_text(&model, "Hey!");
+    fake.end_last(&model);
+    cx.run_until_parked();
+
+    thread.read_with(cx, |thread, _| assert_eq!(thread.title(), None));
+    assert_eq!(fake.pending_completions_for(&summary_model), Vec::new());
+    send.collect::<Vec<_>>().await;
+    cx.run_until_parked();
+    thread.read_with(cx, |thread, _| assert_eq!(thread.title(), None));
+
+    set_auto_generate_thread_titles(true, cx);
+    let send = thread
+        .update(cx, |thread, cx| {
+            thread.send(ClientUserMessageId::new(), ["Hello again"], cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    fake.send_last_text(&model, "Hey again!");
+    fake.end_last(&model);
+    cx.run_until_parked();
+    let summary_request = fake.pending_completions_for(&summary_model).pop().unwrap();
+    fake.send_text(&summary_model, &summary_request, "Auto title\n");
+    fake.end_stream(&summary_model, &summary_request);
+    send.collect::<Vec<_>>().await;
+    cx.run_until_parked();
+    thread.read_with(cx, |thread, _| {
+        assert_eq!(thread.title(), Some("Auto title".into()))
+    });
+
+    set_auto_generate_thread_titles(false, cx);
+    thread.update(cx, |thread, cx| {
+        assert!(thread.regenerate_title(cx));
+    });
+    cx.run_until_parked();
+    let summary_request = fake.pending_completions_for(&summary_model).pop().unwrap();
+    fake.send_text(&summary_model, &summary_request, "Manual title\n");
+    fake.end_stream(&summary_model, &summary_request);
+    cx.run_until_parked();
+    thread.read_with(cx, |thread, _| {
+        assert_eq!(thread.title(), Some("Manual title".into()))
     });
 }
 
@@ -5943,12 +6011,12 @@ async fn test_ask_user_elicitation_references_scoped_tool_call_id(cx: &mut TestA
         thread.respond_to_elicitation(
             &elicitation_id,
             acp_v2::CreateElicitationResponse::new(acp_v2::ElicitationAction::Accept(
-                acp_v2::ElicitationAcceptAction::new().content(std::collections::BTreeMap::from([
-                    (
+                acp_v2::ElicitationAcceptAction::new().content(
+                    agent_client_protocol::schema::IndexMap::from([(
                         "other".to_string(),
                         acp_v2::ElicitationContentValue::from("delve into src"),
-                    ),
-                ])),
+                    )]),
+                ),
             )),
             cx,
         );
@@ -7282,7 +7350,7 @@ async fn test_subagent_auto_compaction(cx: &mut TestAppContext) {
         }
         test.fake.send_last_event(
             &test.model,
-            LanguageModelCompletionEvent::Stop(StopReason::Refusal),
+            LanguageModelCompletionEvent::Stop(StopReason::Refusal(None)),
         );
         test.fake.end_last(&test.model);
         assert_eq!(
@@ -7465,6 +7533,94 @@ async fn test_native_subagent_reports_and_restores_each_runs_outcome(cx: &mut Te
         assert!(subagent.subagent_association().is_some());
     });
     assert_reported(&reloaded, cx);
+}
+
+#[gpui::test]
+async fn test_native_subagent_restores_the_outcome_of_a_retry_from_its_own_view(
+    cx: &mut TestAppContext,
+) {
+    let test = SubagentCompactionTest::new(cx).await;
+    test.configure_compaction(false, 1_000_000, None, cx);
+    let session_id = test.handle.id();
+    let subagent = test._agent.read_with(cx, |agent, _| {
+        agent.sessions[&session_id].acp_thread.upgrade().unwrap()
+    });
+
+    let send = test.send("task", cx);
+    test.fake.send_last_error(
+        &test.model,
+        LanguageModelCompletionError::from_http_status(
+            LanguageModelProviderName::new("test"),
+            http_client::StatusCode::BAD_REQUEST,
+            "request failed".to_string(),
+            None,
+        ),
+    );
+    test.fake.end_last(&test.model);
+    let error = send.await.unwrap_err().to_string();
+    let failed_run_end = subagent.read_with(cx, |subagent, _| subagent.entries().len());
+
+    // A retry from the subagent's own view doesn't go through the parent's tool call.
+    let retry = subagent.update(cx, |subagent, cx| subagent.retry(cx));
+    cx.run_until_parked();
+    test.fake.send_last_text(&test.model, "done");
+    test.fake.end_last(&test.model);
+    cx.run_until_parked();
+    retry.await.unwrap();
+    let run_end = subagent.read_with(cx, |subagent, _| subagent.entries().len() - 1);
+
+    let mut failure = acp_v2::Error::internal_error();
+    failure.message = error;
+    test.thread.read_with(cx, |thread, _| {
+        assert_eq!(
+            thread.subagent_outcomes(),
+            [
+                SubagentOutcome {
+                    entry_count: failed_run_end,
+                    stop_reason: acp_v2::StopReason::Error(
+                        acp_v2::ErrorStopReason::new().error(failure)
+                    ),
+                },
+                SubagentOutcome {
+                    entry_count: run_end + 1,
+                    stop_reason: acp_v2::StopReason::EndTurn,
+                },
+            ]
+        )
+    });
+
+    let done = acp_v2::StateUpdate::Idle(
+        acp_v2::IdleStateUpdate::new().stop_reason(acp_v2::StopReason::EndTurn),
+    );
+    let assert_done = |subagent: &Entity<AcpThread>, cx: &mut TestAppContext| {
+        subagent.read_with(cx, |subagent, _| {
+            assert_eq!(subagent.subagent_outcome_between(0, run_end), Some(&done));
+        });
+    };
+    assert_done(&subagent, cx);
+
+    let project = test
+        .thread
+        .read_with(cx, |thread, _| thread.project.clone());
+    let SubagentCompactionTest {
+        _agent: agent,
+        _acp_thread,
+        parent,
+        thread,
+        environment,
+        handle,
+        ..
+    } = test;
+    drop((_acp_thread, parent, thread, environment, handle, subagent));
+    cx.run_until_parked();
+    release_dropped_entities(cx);
+    agent.read_with(cx, |agent, _| assert!(agent.sessions.is_empty()));
+
+    let reloaded = agent
+        .update(cx, |agent, cx| agent.open_thread(session_id, project, cx))
+        .await
+        .unwrap();
+    assert_done(&reloaded, cx);
 }
 
 #[gpui::test]
@@ -7814,7 +7970,6 @@ async fn test_edit_file_tool_deny_rule_blocks_edit(cx: &mut TestAppContext) {
     });
     let action_log = cx.update(|cx| thread.read(cx).action_log.clone());
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::EditFileTool::new(
         project.clone(),
         thread.downgrade(),
@@ -7868,7 +8023,6 @@ async fn test_delete_path_tool_deny_rule_blocks_deletion(cx: &mut TestAppContext
 
     let action_log = cx.new(|_cx| action_log::ActionLog::new(project.clone()));
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::DeletePathTool::new(project, action_log));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -7920,7 +8074,6 @@ async fn test_move_path_tool_denies_if_destination_denied(cx: &mut TestAppContex
         agent_settings::AgentSettings::override_global(settings, cx);
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::MovePathTool::new(project));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -7976,7 +8129,6 @@ async fn test_move_path_tool_denies_if_source_denied(cx: &mut TestAppContext) {
         agent_settings::AgentSettings::override_global(settings, cx);
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::MovePathTool::new(project));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8034,7 +8186,6 @@ async fn test_copy_path_tool_deny_rule_blocks_copy(cx: &mut TestAppContext) {
         agent_settings::AgentSettings::override_global(settings, cx);
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::CopyPathTool::new(project));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8078,7 +8229,6 @@ async fn test_web_search_tool_deny_rule_blocks_search(cx: &mut TestAppContext) {
         agent_settings::AgentSettings::override_global(settings, cx);
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::WebSearchTool);
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8140,7 +8290,6 @@ async fn test_edit_file_tool_allow_rule_skips_confirmation(cx: &mut TestAppConte
     });
     let action_log = thread.read_with(cx, |thread, _cx| thread.action_log().clone());
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::EditFileTool::new(
         project,
         thread.downgrade(),
@@ -8208,7 +8357,6 @@ async fn test_edit_file_tool_allow_still_prompts_for_local_settings(cx: &mut Tes
     });
     let action_log = thread.read_with(cx, |thread, _cx| thread.action_log().clone());
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::EditFileTool::new(
         project,
         thread.downgrade(),
@@ -8257,7 +8405,6 @@ async fn test_fetch_tool_deny_rule_blocks_url(cx: &mut TestAppContext) {
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8301,7 +8448,6 @@ async fn test_fetch_tool_allow_rule_skips_confirmation(cx: &mut TestAppContext) 
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
@@ -8342,7 +8488,6 @@ async fn test_fetch_tool_prompts_for_ungranted_host(cx: &mut TestAppContext) {
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
@@ -8390,7 +8535,6 @@ async fn test_fetch_tool_granted_host_skips_prompt(cx: &mut TestAppContext) {
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
@@ -8432,7 +8576,6 @@ async fn test_fetch_tool_refuses_loopback_without_unsandboxed(cx: &mut TestAppCo
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8474,7 +8617,6 @@ async fn test_fetch_tool_unsandboxed_lifts_restrictions(cx: &mut TestAppContext)
 
     let http_client = gpui::http_client::FakeHttpClient::with_200_response();
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
@@ -8535,7 +8677,6 @@ async fn test_fetch_tool_refuses_redirect_to_loopback(cx: &mut TestAppContext) {
             .unwrap())
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, _rx) = crate::ToolCallEventStream::test();
 
@@ -8594,7 +8735,6 @@ async fn test_fetch_tool_reauthorizes_redirect_to_new_host(cx: &mut TestAppConte
             .unwrap())
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
@@ -8662,7 +8802,6 @@ async fn test_fetch_tool_follows_same_host_redirect(cx: &mut TestAppContext) {
         }
     });
 
-    #[allow(clippy::arc_with_non_send_sync)]
     let tool = Arc::new(crate::FetchTool::new(http_client));
     let (event_stream, mut rx) = crate::ToolCallEventStream::test();
 
