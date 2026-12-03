@@ -329,13 +329,7 @@ impl ManageLanguagesModal {
                         Icon::new(IconName::ArrowCircle)
                             .size(IconSize::Small)
                             .color(Color::Muted)
-                            // Keyed per language: several rows can be
-                            // installing at once, and the caller-location id
-                            // from `with_rotate_animation` would collide.
-                            .with_keyed_rotate_animation(
-                                SharedString::from(format!("installing-{}", language.key)),
-                                2,
-                            ),
+                            .with_rotate_animation(2),
                     )
                     .child(
                         Label::new("Installing…")
