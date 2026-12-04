@@ -415,11 +415,11 @@ impl McpServersView {
             None => None,
         };
 
-        let tool_count = self
-            .context_server_registry
-            .read(cx)
-            .tools_for_server(&context_server_id)
-            .count();
+        let tool_count = crate::agent_configuration::tools_for_server(
+            self.context_server_registry.read(cx),
+            &context_server_id,
+        )
+        .count();
 
         let (status_label, status_color) = match &status {
             ContextServerStatus::Running => ("Running", Color::Success),

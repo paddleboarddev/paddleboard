@@ -26,7 +26,6 @@ use util::{ResultExt, path_list::PathList};
 use paddleboard_env_vars::PADDLEBOARD_STATELESS;
 
 pub type DbMessage = crate::Message;
-pub type DbSummary = crate::legacy_thread::DetailedSummaryState;
 pub type DbLanguageModel = crate::legacy_thread::SerializedLanguageModel;
 
 #[derive(Debug, Clone)]
