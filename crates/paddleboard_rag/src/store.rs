@@ -161,7 +161,7 @@ impl LocalStore {
                 )?((root.to_string(), rel_path.clone()))?;
                 connection.exec_bound::<(String, String)>(
                     "DELETE FROM rag_files WHERE worktree_root = ? AND rel_path = ?",
-                )?((root.to_string(), rel_path.clone()))?;
+                )?((root.to_string(), rel_path))?;
             }
         }
         Ok(())

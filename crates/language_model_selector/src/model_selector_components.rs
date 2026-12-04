@@ -1,9 +1,7 @@
 use gpui::{Action, ClickEvent, FocusHandle, prelude::*};
 use language_model::DisabledReason;
 use ui::{Chip, ElevationIndex, KeyBinding, ListItem, ListItemSpacing, Tooltip, prelude::*};
-use paddleboard_actions::agent::ToggleModelSelector;
-
-use crate::CycleFavoriteModels;
+use paddleboard_actions::agent::{CycleFavoriteModels, ToggleModelSelector};
 
 enum ModelIcon {
     Name(IconName),

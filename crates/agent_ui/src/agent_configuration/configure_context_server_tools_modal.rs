@@ -52,11 +52,11 @@ impl ConfigureContextServerToolsModal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let tools = self
-            .context_server_registry
-            .read(cx)
-            .tools_for_server(&self.context_server_id)
-            .collect::<Vec<_>>();
+        let tools = crate::agent_configuration::tools_for_server(
+            self.context_server_registry.read(cx),
+            &self.context_server_id,
+        )
+        .collect::<Vec<_>>();
 
         div()
             .size_full()

@@ -71,6 +71,22 @@ pub struct AgentConfiguration {
     scroll_handle: ScrollHandle,
 }
 
+// PaddleBoard: upstream removed `ContextServerRegistry::tools_for_server` when its
+// own callers went away; our MCP settings UI still lists and counts a server's
+// tools, so look them up through the public `servers()` instead.
+pub(crate) fn tools_for_server<'a>(
+    registry: &'a ContextServerRegistry,
+    server_id: &ContextServerId,
+) -> std::vec::IntoIter<&'a Arc<dyn agent::AnyAgentTool>> {
+    registry
+        .servers()
+        .find(|(id, _)| *id == server_id)
+        .into_iter()
+        .flat_map(|(_, tools)| tools.values())
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
 impl AgentConfiguration {
     pub fn new(
         fs: Arc<dyn Fs>,
@@ -296,22 +312,6 @@ impl EventEmitter<AssistantConfigurationEvent> for AgentConfiguration {}
 enum AgentIcon {
     Name(IconName),
     Path(SharedString),
-}
-
-// PaddleBoard: shared provider ordering for the settings list and the model picker —
-// the cloud-hyperscaler group (Amazon Bedrock + the two Google offerings) first, then
-// everything else alphabetically by display name, then Zed last. Zed's hosted service
-// is upstream's, credited by name but optional, so it sits at the end of the list
-// rather than heading it.
-pub(crate) fn paddleboard_order_providers(providers: &mut [Arc<dyn LanguageModelProvider>]) {
-    providers.sort_by_key(|provider| {
-        let group = match provider.id().0.as_ref() {
-            "amazon-bedrock" | "google" | "vertex" => 0,
-            "zed.dev" => 2,
-            _ => 1,
-        };
-        (group, provider.name().0.to_lowercase())
-    });
 }
 
 impl AgentConfiguration {
@@ -571,7 +571,7 @@ impl AgentConfiguration {
     ) -> impl IntoElement {
         let mut providers = LanguageModelRegistry::read_global(cx).visible_providers();
         // PaddleBoard: group cloud-hyperscaler providers together (shared with the model picker).
-        paddleboard_order_providers(&mut providers);
+        language_model_selector::paddleboard_order_providers(&mut providers);
 
         let popover_menu = PopoverMenu::new("add-provider-popover")
             .trigger(
@@ -820,11 +820,11 @@ impl AgentConfiguration {
         let workspace = self.workspace.clone();
         let language_registry = self.language_registry.clone();
 
-        let tool_count = self
-            .context_server_registry
-            .read(cx)
-            .tools_for_server(&context_server_id)
-            .count();
+        let tool_count = crate::agent_configuration::tools_for_server(
+            self.context_server_registry.read(cx),
+            &context_server_id,
+        )
+        .count();
 
         let source = if provided_by_extension {
             AiSettingItemSource::Extension

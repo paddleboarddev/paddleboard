@@ -191,7 +191,9 @@ impl ManifestPanel {
             b.is_head
                 .cmp(&a.is_head)
                 .then(a.is_remote().cmp(&b.is_remote()))
-                .then(b.priority_key().1.cmp(&a.priority_key().1))
+                // PaddleBoard: upstream dropped `Branch::priority_key`; compare the
+                // commit timestamp it returned directly.
+                .then(commit_timestamp(b).cmp(&commit_timestamp(a)))
         });
 
         let commit_shas: Vec<Oid> = active_repository
@@ -433,7 +435,11 @@ impl ManifestPanel {
             }
             ManifestEntry::Branch(branch) => {
                 let name = SharedString::from(branch.name().to_string());
-                let tracking = branch.tracking_status();
+                // PaddleBoard: inlined `Branch::tracking_status`, which upstream removed.
+                let tracking = branch
+                    .upstream
+                    .as_ref()
+                    .and_then(|upstream| upstream.tracking.status());
                 let is_head = branch.is_head;
                 let is_remote = branch.is_remote();
                 ListItem::new(("manifest-branch", ix))
@@ -667,6 +673,15 @@ impl Render for ManifestPanel {
                 }
             })
     }
+}
+
+// PaddleBoard: the commit timestamp upstream's removed `Branch::priority_key`
+// returned as its second element.
+fn commit_timestamp(branch: &Branch) -> Option<i64> {
+    branch
+        .most_recent_commit
+        .as_ref()
+        .map(|commit| commit.commit_timestamp)
 }
 
 pub fn init(cx: &mut App) {

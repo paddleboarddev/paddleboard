@@ -510,7 +510,7 @@ impl OrchestrationPanel {
                                 .truncate(),
                         )
                         .child(
-                            Label::new(event.summary.clone())
+                            Label::new(event.summary)
                                 .size(LabelSize::Small)
                                 .color(summary_color)
                                 .truncate(),

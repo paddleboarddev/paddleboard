@@ -1341,7 +1341,6 @@ pub struct Thread {
     /// the start of each request.
     current_request_token_usage: TokenUsage,
     pending_compaction_telemetry: Option<CompactionTelemetry>,
-    #[allow(unused)]
     initial_project_snapshot: Shared<Task<Option<Arc<ProjectSnapshot>>>>,
     pub(crate) context_server_registry: Entity<ContextServerRegistry>,
     profile_id: AgentProfileId,
@@ -1572,7 +1571,7 @@ impl Thread {
 
         self.thinking_enabled = selection.enable_thinking && model.supports_thinking();
         self.thinking_effort = selection.effort.clone();
-        self.speed = selection.speed.filter(|_| model.supports_fast_mode());
+        self.speed = selection.speed.filter(|speed| model.supports_speed(*speed));
         self.prompt_capabilities_tx
             .send(Self::prompt_capabilities(Some(&model)))
             .log_err();
@@ -1584,8 +1583,8 @@ impl Thread {
     }
 
     // Only used by Seatbelt-style sandboxes (macOS); Linux relies on bwrap's
-    // tmpfs `/tmp` and Windows on the WSL bwrap tmpfs, so neither needs a
-    // per-thread temp directory.
+    // tmpfs `/tmp` and Windows on the sandbox's own `%TEMP%`, so neither needs
+    // a per-thread temp directory.
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn sandboxed_terminal_temp_dir(
         &mut self,
@@ -4340,10 +4339,6 @@ impl Thread {
         self.title.clone()
     }
 
-    pub fn is_generating_summary(&self) -> bool {
-        self.pending_summary_generation.is_some()
-    }
-
     pub fn is_generating_title(&self) -> bool {
         self.pending_title_generation.is_some()
     }
@@ -4618,7 +4613,7 @@ impl Thread {
             thinking_allowed: self.thinking_enabled
                 || !model.supports_disabling_thinking_at_effort(self.thinking_effort.as_deref()),
             thinking_effort: self.thinking_effort.clone(),
-            speed: self.speed(),
+            speed: self.speed().filter(|speed| model.supports_speed(*speed)),
             compact_at_tokens: None,
             max_output_tokens: None,
         };
@@ -4730,12 +4725,6 @@ impl Thread {
 
     fn tool(&self, name: &str) -> Option<Arc<dyn AnyAgentTool>> {
         self.running_turn.as_ref()?.tools.get(name).cloned()
-    }
-
-    pub fn has_tool(&self, name: &str) -> bool {
-        self.running_turn
-            .as_ref()
-            .is_some_and(|turn| turn.tools.contains_key(name))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -4875,6 +4864,7 @@ impl Thread {
             is_linux: cfg!(target_os = "linux"),
             is_windows: cfg!(target_os = "windows"),
             persona_overlay,
+            shell: crate::sandboxing::terminal_shell_name(self.project.read(cx), cx),
         }
         .render(&self.templates)
         .context("failed to build system prompt")
@@ -5054,7 +5044,7 @@ impl Thread {
             thinking_allowed,
             thinking_effort,
             speed: if preserves_request_prefix {
-                self.speed()
+                self.speed().filter(|speed| model.supports_speed(*speed))
             } else {
                 None
             },
@@ -5324,7 +5314,8 @@ fn user_message_byte_len(message: &LanguageModelRequestMessage) -> usize {
             | MessageContent::RedactedThinking(_)
             | MessageContent::ToolResult(_)
             | MessageContent::ToolUse(_)
-            | MessageContent::Compaction(_) => 0,
+            | MessageContent::Compaction(_)
+            | MessageContent::ReasoningEffort { .. } => 0,
         })
         .sum()
 }
@@ -5361,7 +5352,8 @@ fn truncate_user_message_to_byte_budget(
             | MessageContent::RedactedThinking(_)
             | MessageContent::ToolResult(_)
             | MessageContent::ToolUse(_)
-            | MessageContent::Compaction(_) => {}
+            | MessageContent::Compaction(_)
+            | MessageContent::ReasoningEffort { .. } => {}
         }
     }
 
@@ -6159,9 +6151,9 @@ impl ThreadEventStream {
 }
 
 /// The user's choice when the OS sandbox could not be created for a command
-/// (see [`ToolCallEventStream::authorize_sandbox_fallback`]). Only the
-/// Bubblewrap sandboxes (Linux directly, Windows via WSL) can fail to create a
-/// sandbox, so this is gated to those platforms.
+/// (see [`ToolCallEventStream::authorize_sandbox_fallback`]). Only the Linux
+/// and Windows sandboxes can fail to create a sandbox, so this is gated to
+/// those platforms.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SandboxFallbackDecision {
@@ -6501,10 +6493,6 @@ impl ToolCallEventStream {
             allow_fs_write_all: request.allow_fs_write_all,
             unsandboxed: request.unsandboxed,
             write_paths: request.write_paths.clone(),
-            // The Windows-drive warning is a separate pre-prompt
-            // (`authorize_windows_fs_warning`), never part of the escalation
-            // prompt, so this stays off here.
-            warn_windows_fs: false,
             reason,
         };
         let allow_thread_label = if self.is_subagent(cx) {
@@ -6608,80 +6596,6 @@ impl ToolCallEventStream {
                         }
                     }
                 }
-            }
-        })
-    }
-
-    /// Confirm, before running a command whose sandbox will contain a Windows
-    /// drive (DrvFs) path, that the user accepts the weaker integrity
-    /// guarantees. This is a transient gate *in front of* the normal sandbox
-    /// flow — it is never persisted or recorded as a grant; the only way to
-    /// stop it recurring is to disable `warn_ntfs_grants` in settings (offered
-    /// via the banner's gear). Returns `Ok(())` on "Continue" (after which the
-    /// caller proceeds to any escalation prompt) and `Err` on "Abort".
-    pub(crate) fn authorize_windows_fs_warning(&self, cx: &mut App) -> Task<Result<()>> {
-        // If the warning is already disabled, don't prompt.
-        if !AgentSettings::get_global(cx)
-            .sandbox_permissions
-            .warn_ntfs_grants
-        {
-            return Task::ready(Ok(()));
-        }
-
-        let details = acp_thread::SandboxAuthorizationDetails {
-            command: None,
-            network_hosts: Vec::new(),
-            network_all_hosts: false,
-            allow_fs_write_all: false,
-            unsandboxed: false,
-            write_paths: Vec::new(),
-            warn_windows_fs: true,
-            reason: String::new(),
-        };
-        let options = acp_thread::PermissionOptions::Flat(vec![
-            acp_v2::PermissionOption::new(
-                acp_v2::PermissionOptionId::new(acp_thread::SandboxPermission::AllowOnce.as_id()),
-                "Continue",
-                acp_v2::PermissionOptionKind::AllowOnce,
-            ),
-            acp_v2::PermissionOption::new(
-                acp_v2::PermissionOptionId::new(acp_thread::SandboxPermission::Deny.as_id()),
-                "Abort",
-                acp_v2::PermissionOptionKind::RejectOnce,
-            ),
-        ]);
-
-        let stream = self.stream.clone();
-        let tool_call_id = self.tool_call_id.clone();
-        cx.spawn(async move |_cx| {
-            let (response_tx, response_rx) = oneshot::channel();
-            if let Err(error) =
-                stream
-                    .sender
-                    .unbounded_send(Ok(ThreadEvent::ToolCallAuthorization(
-                        ToolCallAuthorization {
-                            tool_call: acp_v2::ToolCallUpdate::new(tool_call_id)
-                                .meta(acp_thread::meta_with_sandbox_authorization(details)),
-                            options,
-                            response: response_tx,
-                            context: None,
-                            kind: acp_thread::AuthorizationKind::PermissionGrant,
-                        },
-                    )))
-            {
-                log::error!("Failed to send Windows-drive sandbox warning: {error}");
-                return Err(anyhow!(
-                    "Failed to send Windows-drive sandbox warning: {error}"
-                ));
-            }
-
-            let outcome = response_rx
-                .await
-                .map_err(|_| anyhow!("authorization channel closed"))?;
-            ensure_tool_call_authorization_not_interrupted(&outcome)?;
-            match acp_thread::SandboxPermission::from_id(outcome.option_id.0.as_ref()) {
-                Some(acp_thread::SandboxPermission::AllowOnce) => Ok(()),
-                _ => Err(anyhow!("Windows-drive write aborted by user")),
             }
         })
     }
@@ -6791,7 +6705,6 @@ impl ToolCallEventStream {
                     agent.add_sandbox_write_path(settings::GrantedWritePathContent {
                         requested: granted.requested,
                         resolved: granted.resolved,
-                        on_windows_fs: granted.on_windows_fs,
                     });
                 }
             });
@@ -6851,9 +6764,9 @@ impl ToolCallEventStream {
     /// so the prompt explains why (`reason`) and lets the user retry, run the
     /// command unsandboxed (once / for this thread / always), or deny it. The
     /// "for this thread" choice is recorded in the in-memory thread grants and
-    /// "always" is persisted as the `allow_unsandboxed` setting. Only the
-    /// Bubblewrap sandboxes (Linux directly, Windows via WSL) can fail to
-    /// create a sandbox, so this is gated to those platforms.
+    /// "always" is persisted as the `allow_unsandboxed` setting. Only the Linux
+    /// and Windows sandboxes can fail to create a sandbox, so this is gated to
+    /// those platforms.
     ///
     /// `retries` is how many times the user has already pressed Retry for this
     /// command; it's shown on the button so repeated presses visibly advance
@@ -6985,7 +6898,7 @@ impl ToolCallEventStream {
     /// Persist the `allow_unsandboxed` setting. Going forward this turns
     /// sandboxing off for the model-facing surface: later turns expose the
     /// plain `terminal` tool (with no sandbox prompt section) and commands run
-    /// without an OS sandbox. On Windows, WSL sandbox setup is skipped.
+    /// without an OS sandbox.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn persist_sandbox_unsandboxed_permission(fs: Option<Arc<dyn Fs>>, cx: &AsyncApp) {
         let Some(fs) = fs else {
@@ -7394,18 +7307,6 @@ impl ToolCallEventStreamReceiver {
             update.diff
         } else {
             panic!("Expected diff but got: {:?}", event);
-        }
-    }
-
-    pub async fn expect_terminal(&mut self) -> Entity<acp_thread::Terminal> {
-        let event = self.0.next().await;
-        if let Some(Ok(ThreadEvent::ToolCallUpdate(acp_thread::ToolCallUpdate::UpdateTerminal(
-            update,
-        )))) = event
-        {
-            update.terminal
-        } else {
-            panic!("Expected terminal but got: {:?}", event);
         }
     }
 }
@@ -8923,6 +8824,7 @@ mod tests {
         let model = fake.update_model("fake", |model| {
             supports_tools_and_tool_choice(model);
             model.supports_thinking = true;
+            model.supports_ultrafast_mode = true;
             model.prompt_compaction_strategy = PromptCompactionStrategy::PreserveRequestPrefix;
         });
 
@@ -8932,7 +8834,7 @@ mod tests {
                 thread.set_model(model.clone(), cx);
                 thread.set_thinking_enabled(true, cx);
                 thread.set_thinking_effort(Some("high".to_string()), cx);
-                thread.set_speed(Speed::Fast, cx);
+                thread.set_speed(Speed::Ultrafast, cx);
             });
         });
 
@@ -8978,7 +8880,7 @@ mod tests {
             compaction_request.thinking_effort,
             completion_request.thinking_effort
         );
-        assert_eq!(completion_request.speed, Some(Speed::Fast));
+        assert_eq!(completion_request.speed, Some(Speed::Ultrafast));
         assert_eq!(compaction_request.speed, completion_request.speed);
         // The compaction request extends the previous request with the
         // assistant response and the compaction prompt.
@@ -10073,46 +9975,6 @@ mod tests {
             .unwrap();
         assert_eq!(authorize.await.unwrap(), SandboxFallbackDecision::Deny);
         assert!(!event_stream.sandbox_fallback_granted_for_thread());
-    }
-
-    /// Regression test: the Windows-drive (DrvFs) warning prompt must target
-    /// the ACP-facing *scoped* tool-call id. When it used the raw provider id,
-    /// the update matched no existing tool call, the ACP layer rejected the
-    /// resulting title-less insert ("title is required for a tool call"), the
-    /// event stream was torn down, and every terminal command was auto-declined
-    /// without the user ever seeing a prompt.
-    #[gpui::test]
-    async fn test_windows_fs_warning_targets_scoped_tool_call_id(cx: &mut TestAppContext) {
-        crate::tests::init_test(cx);
-
-        let (event_stream, mut receiver) = ToolCallEventStream::test();
-        let authorize = cx.update(|cx| event_stream.authorize_windows_fs_warning(cx));
-
-        let authorization = receiver.expect_authorization().await;
-        assert_eq!(
-            &authorization.tool_call.tool_call_id.0,
-            &event_stream.tool_call_id().0,
-            "the warning prompt must reference the scoped ACP tool-call id, \
-             not the raw provider id"
-        );
-        assert!(Arc::ptr_eq(
-            &authorization.tool_call.tool_call_id.0,
-            &event_stream.tool_call_id().0,
-        ));
-        let details = acp_thread::sandbox_authorization_details_from_meta(
-            &authorization.tool_call.meta.value().cloned(),
-        )
-        .expect("warning authorization should include sandbox details");
-        assert!(details.warn_windows_fs);
-
-        authorization
-            .response
-            .send(acp_thread::SelectedPermissionOutcome::new(
-                acp_v2::PermissionOptionId::new(acp_thread::SandboxPermission::AllowOnce.as_id()),
-                acp_v2::PermissionOptionKind::AllowOnce,
-            ))
-            .unwrap();
-        authorize.await.unwrap();
     }
 
     #[test]

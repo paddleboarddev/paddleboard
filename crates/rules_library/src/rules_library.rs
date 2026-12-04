@@ -25,7 +25,8 @@ use prompt_store::*;
 
 // PaddleBoard: Upstream's "rules → skills" migration trimmed `PromptStore` down to a
 // read-only view (`load` + `all_prompt_metadata`), dropping `search`, `metadata`,
-// `first`, `save`, `save_metadata`, `delete`, and `PromptId::can_edit`. Rather than
+// `first`, `save`, `save_metadata`, `delete`, `PromptId::can_edit` and (later)
+// `PromptId::is_built_in`, which is matched inline below. Rather than
 // re-expose a write API on `PromptStore` — an upstream-shaped change that would
 // re-conflict on every weekly upstream merge, and that fights upstream's direction —
 // PaddleBoard keeps the Rules Library as a *read-only viewer*. Creating and editing
@@ -301,8 +302,9 @@ impl PickerDelegate for RulePickerDelegate {
                 .background_spawn(async move {
                     let matches = search.await;
 
-                    let (built_in_rules, user_rules): (Vec<_>, Vec<_>) =
-                        matches.into_iter().partition(|rule| rule.id.is_built_in());
+                    let (built_in_rules, user_rules): (Vec<_>, Vec<_>) = matches
+                        .into_iter()
+                        .partition(|rule| matches!(rule.id, PromptId::BuiltIn { .. }));
                     let (default_rules, other_rules): (Vec<_>, Vec<_>) =
                         user_rules.into_iter().partition(|rule| rule.default);
 
@@ -429,13 +431,16 @@ impl PickerDelegate for RulePickerDelegate {
                         // former add/remove-default and delete buttons were the
                         // window's mutation paths and are gone now that the store is
                         // read-only.
-                        .when(default && !prompt_id.is_built_in(), |this| {
-                            this.end_slot(
-                                Icon::new(IconName::Paperclip)
-                                    .color(Color::Accent)
-                                    .size(IconSize::Small),
-                            )
-                        })
+                        .when(
+                            default && !matches!(prompt_id, PromptId::BuiltIn { .. }),
+                            |this| {
+                                this.end_slot(
+                                    Icon::new(IconName::Paperclip)
+                                        .color(Color::Accent)
+                                        .size(IconSize::Small),
+                                )
+                            },
+                        )
                         .into_any_element(),
                 )
             }
