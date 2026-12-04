@@ -23354,7 +23354,3 @@ dependencies = [
  "syn 2.0.117",
  "winnow 1.0.2",
 ]
-
-[[patch.unused]]
-name = "block"
-version = "0.1.6"

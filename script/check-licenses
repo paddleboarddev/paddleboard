@@ -84,10 +84,10 @@ check_no_agpl_license_file
 git ls-files -z -- "Cargo.toml" "**/Cargo.toml" | while IFS= read -r -d '' cargo_toml; do
     check_manifest_for_agpl "$cargo_toml"
 
-    # PaddleBoard: vendored third-party crates keep their own MIT license, so
-    # they have no LICENSE-GPL/LICENSE-APACHE symlink to check.
+    # PaddleBoard: the vendored third-party crate keeps its own MIT license, so
+    # it has no LICENSE-GPL/LICENSE-APACHE symlink to check.
     case "$cargo_toml" in
-        corgi-patches/*|crates/tree-sitter-dockerfile/*) continue ;;
+        crates/tree-sitter-dockerfile/*) continue ;;
     esac
 
     if [[ "$cargo_toml" == */Cargo.toml ]]; then
