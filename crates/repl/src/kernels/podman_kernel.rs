@@ -30,7 +30,7 @@ use jupyter_protocol::{
 use paddleboard_sandbox_prereqs::PodmanStatus;
 use paddleboard_sandbox_prereqs_state::SandboxPrereqs;
 use project::Fs;
-use runtimelib::dirs;
+use jupyter_zmq_client::dirs;
 use smol::net::TcpListener;
 use std::{
     fmt::Debug,
@@ -366,28 +366,28 @@ impl PodmanRunningKernel {
                 Err(_) => {}
             }
 
-            let output_socket = runtimelib::create_client_iopub_connection(
+            let output_socket = jupyter_zmq_client::create_client_iopub_connection(
                 &client_connection_info,
                 "",
                 &session_id,
             )
             .await?;
 
-            let peer_identity = runtimelib::peer_identity_for_session(&session_id)?;
-            let shell_socket = runtimelib::create_client_shell_connection_with_identity(
+            let peer_identity = jupyter_zmq_client::peer_identity_for_session(&session_id)?;
+            let shell_socket = jupyter_zmq_client::create_client_shell_connection_with_identity(
                 &client_connection_info,
                 &session_id,
                 peer_identity.clone(),
             )
             .await?;
 
-            let control_socket = runtimelib::create_client_control_connection(
+            let control_socket = jupyter_zmq_client::create_client_control_connection(
                 &client_connection_info,
                 &session_id,
             )
             .await?;
 
-            let stdin_socket = runtimelib::create_client_stdin_connection_with_identity(
+            let stdin_socket = jupyter_zmq_client::create_client_stdin_connection_with_identity(
                 &client_connection_info,
                 &session_id,
                 peer_identity,
