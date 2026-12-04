@@ -209,6 +209,7 @@ PROSE_PATH_SKIP='(_tests?\.rs$|/tests?/|/evals/|/benches/|/fixtures/|^crates/doc
 PROSE_OK=(
   'Zed Pro'                    # Zed's subscription tier
   'Zed VIP'
+  'subscribe to Zed\.'          # Zed Cloud's Delta organization plan (upstream copy)
   'Zed account'                # Zed Cloud sign-in
   "Zed's hosted"               # Zed Cloud models
   'Zed AI'                     # Zed's hosted AI service

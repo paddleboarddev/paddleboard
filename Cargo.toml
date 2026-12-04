@@ -645,28 +645,32 @@ async-task = "4.7"
 async-trait = "0.1"
 async-tungstenite = "0.33"
 async_zip = { version = "0.0.18", features = ["deflate", "deflate64"] }
-aws-config = { version = "1.8.10", default-features = false, features = [
+aws-config = { version = "1.13.3", default-features = false, features = [
     "behavior-version-latest",
     "credentials-process",
     "rt-tokio",
     "sso",
 ] }
-aws-credential-types = { version = "1.2.8", features = [
+aws-credential-types = { version = "1.3.1", features = [
     "hardcoded-credentials",
 ] }
 # PaddleBoard: default-features off to drop the SDK's `rustls` feature — it
 # pulls the legacy hyper-0.14/rustls-0.21 connector (Dependabot: vulnerable,
 # unpatchable in-range). Bedrock traffic runs through our own aws_http_client;
 # `default-https-client` (rustls 0.23) stays as the SDK-side fallback.
-aws-sdk-bedrockruntime = { version = "1.112.0", default-features = false, features = [
+aws-sdk-bedrock = { version = "1.169.0", default-features = false, features = [
+    "behavior-version-latest",
+    "rt-tokio",
+] }
+aws-sdk-bedrockruntime = { version = "1.156.0", default-features = false, features = [
     "behavior-version-latest",
     "rt-tokio",
 ] }
 aws-sdk-kinesis = { version = "1.51", default-features = false }
 aws-sdk-s3 = { version = "1.15", default-features = false }
-aws-sigv4 = { version = "1.4.0", features = ["http1"] }
-aws-smithy-runtime-api = { version = "1.9.2", features = ["http-1x", "client"] }
-aws-smithy-types = { version = "1.3.4", features = ["http-body-1-x"] }
+aws-sigv4 = { version = "1.6.6", features = ["http1"] }
+aws-smithy-runtime-api = { version = "1.22.0", features = ["http-1x", "client"] }
+aws-smithy-types = { version = "1.9.4", features = ["http-body-1-x"] }
 backtrace = "0.3"
 base64 = "0.22"
 betlang = "0.1.1"
@@ -892,7 +896,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
     "std",
 ] }
 objc2-security = { version = "0.3.2", default-features = false, features = ["std", "SecBase", "SecItem"] }
-objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CALayer", "CAMetalDisplayLink", "CAMetalLayer", "objc2-metal"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-metal"] }
 objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = [
     "block2",
     "dispatch2",
@@ -969,7 +973,7 @@ reqwest = { git = "https://github.com/zed-industries/reqwest.git", rev = "33bc76
     "socks",
     "stream",
 ], package = "zed-reqwest", version = "0.12.15-zed" }
-resvg = { version = "0.46.0", default-features = false, features = [
+resvg = { version = "0.49", default-features = false, features = [
     "text",
     "system-fonts",
     "memmap-fonts",
@@ -1086,7 +1090,7 @@ unicode-width = "0.2"
 unindent = "0.2.0"
 url = "2.2"
 urlencoding = "2.1.2"
-usvg = { version = "0.46.0", default-features = false }
+usvg = { version = "0.49", default-features = false, features = ["svgz"] }
 uuid = { version = "1.1", features = ["serde"] }
 vte = { version = "0.15.0", features = ["ansi"] }
 walkdir = "2.5"
@@ -1113,8 +1117,9 @@ web-sys = "0.3"
 web-time = "1.1.0"
 webpki-roots = "1.0.10"
 webrtc-sys = "0.3.23"
-# 30.0.1 lacks the Vulkan surface-drop fix (wgpu#10230) and WebGL resize fix (wgpu#10348).
-wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "cddb2f5d80dc0009b2ef6767635140cacf90a007", default-features = false }
+# 30.0.2 includes WebGPU transparency (wgpu#10507), but not the Vulkan surface-drop
+# fix (wgpu#10230). Keep that fix and the WebGL resize fix (wgpu#10348) when updating.
+wgpu = { git = "https://github.com/gfx-rs/wgpu", rev = "40f4aac8ab1a6c7830f869a4eefd643322a897d5", default-features = false }
 which = "8"
 windows-core = "0.62"
 windows-registry = "0.6.0"
