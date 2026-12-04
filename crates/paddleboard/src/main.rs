@@ -533,6 +533,8 @@ fn main() {
         paddleboard_actions::init();
 
         release_channel::init(app_version, cx);
+        let release_channel = ReleaseChannel::global(cx);
+        cx.set_app_identity(release_channel.app_id(), release_channel.display_name());
         gpui_tokio::init(cx);
         paddleboard_sandbox_settings::init(cx);
         paddleboard_otel_settings::init(cx);

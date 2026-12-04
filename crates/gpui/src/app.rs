@@ -2,9 +2,10 @@ use scheduler::Instant;
 use std::{
     any::{TypeId, type_name},
     cell::{Cell, Ref, RefCell, RefMut},
+    collections::VecDeque,
     ffi::OsString,
     marker::PhantomData,
-    mem,
+    mem::{self, DropGuard},
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -25,10 +26,13 @@ pub use bench_context::{
     BenchAppContext, BenchMeasurement, BenchReport, BenchWindowContext, CountingAllocator,
     MetricReport, bench_platform,
 };
-use collections::{FxHashMap, FxHashSet, HashMap, TypeIdHashMap, TypeIdHashSet, VecDeque};
 pub use context::*;
 pub use entity_map::*;
-use gpui_util::{ResultExt, debug_panic};
+use gpui_util::{
+    ResultExt,
+    collections::{FxHashMap, FxHashSet, TypeIdHashMap, TypeIdHashSet},
+    debug_panic,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use headless_app_context::*;
 use http_client::{HttpClient, Url};
@@ -423,7 +427,7 @@ impl DisplayState {
     }
 }
 
-fn read_displays(platform: &dyn Platform) -> HashMap<DisplayId, DisplayState> {
+fn read_displays(platform: &dyn Platform) -> FxHashMap<DisplayId, DisplayState> {
     platform
         .displays()
         .into_iter()
@@ -439,8 +443,8 @@ fn read_displays(platform: &dyn Platform) -> HashMap<DisplayId, DisplayState> {
 
 /// The events that turn one snapshot of the connected displays into the next.
 fn display_events(
-    previous: &HashMap<DisplayId, DisplayState>,
-    current: &HashMap<DisplayId, DisplayState>,
+    previous: &FxHashMap<DisplayId, DisplayState>,
+    current: &FxHashMap<DisplayId, DisplayState>,
 ) -> Vec<DisplayEvent> {
     let removed = previous
         .keys()
@@ -918,7 +922,7 @@ pub struct App {
     pub(crate) display_observers: SingleSubscriberSet<DisplayHandler>,
     /// The connected displays, as of the platform's last display change
     /// notification.
-    displays: HashMap<DisplayId, DisplayState>,
+    displays: FxHashMap<DisplayId, DisplayState>,
     pub(crate) system_sleep_observers: SingleSubscriberSet<Handler>,
     pub(crate) system_wake_observers: SingleSubscriberSet<Handler>,
     app_lifecycle_observers: SingleSubscriberSet<AppLifecycleHandler>,
@@ -1450,6 +1454,26 @@ impl App {
     /// multiple times in an update cycle and still result in a single redraw.
     pub fn refresh_windows(&mut self) {
         self.pending_effects.push_back(Effect::RefreshWindows);
+    }
+
+    /// Returns whether a window's last frame read this entity without drawing it as a view.
+    /// Notifying such an entity doesn't redraw the views that read it.
+    ///
+    /// A window that is being updated counts as such a read. `false` covers only the views
+    /// on the path from the entity's view node to the window root. A frame keeps one view
+    /// node per entity, so notifying doesn't redraw other cached views that read the entity
+    /// or draw it a second time.
+    pub fn is_read_without_view(&self, entity_id: EntityId) -> bool {
+        self.tracked_entities
+            .iter()
+            .filter(|(_, entities)| entities.contains(&entity_id))
+            .any(|(window_id, _)| {
+                let Some(Some(window)) = self.windows.get(*window_id) else {
+                    return true;
+                };
+                let dispatch_tree = &window.rendered_frame.dispatch_tree;
+                dispatch_tree.view_path_reversed(entity_id).next().is_none()
+            })
     }
 
     #[inline(always)]
@@ -2218,6 +2242,11 @@ impl App {
         self.restart_path = Some(path);
     }
 
+    /// Sets the arguments to pass when restarting the application, replacing those configured at launch.
+    pub fn set_restart_arguments(&mut self, arguments: Vec<OsString>) {
+        self.restart_arguments = arguments;
+    }
+
     /// Returns the HTTP client for the application.
     pub fn http_client(&self) -> Arc<dyn HttpClient> {
         self.http_client.clone()
@@ -2960,17 +2989,19 @@ impl App {
     }
 
     /// Get a map from a deprecated action name to the canonical name.
-    pub fn deprecated_actions_to_preferred_actions(&self) -> &HashMap<&'static str, &'static str> {
+    pub fn deprecated_actions_to_preferred_actions(
+        &self,
+    ) -> &FxHashMap<&'static str, &'static str> {
         self.actions.deprecated_aliases()
     }
 
     /// Get a map from an action name to the deprecation messages.
-    pub fn action_deprecation_messages(&self) -> &HashMap<&'static str, &'static str> {
+    pub fn action_deprecation_messages(&self) -> &FxHashMap<&'static str, &'static str> {
         self.actions.deprecation_messages()
     }
 
     /// Get a map from an action name to the documentation.
-    pub fn action_documentation(&self) -> &HashMap<&'static str, &'static str> {
+    pub fn action_documentation(&self) -> &FxHashMap<&'static str, &'static str> {
         self.actions.documentation()
     }
 
@@ -3771,8 +3802,7 @@ impl HttpClient for NullHttpClient {
 
 /// A mutable reference to an entity owned by GPUI
 pub struct GpuiBorrow<'a, T> {
-    inner: Option<Lease<T>>,
-    app: &'a mut App,
+    guard: DropGuard<(Lease<T>, &'a mut App), fn((Lease<T>, &'a mut App))>,
 }
 
 impl<'a, T: 'static> GpuiBorrow<'a, T> {
@@ -3780,21 +3810,24 @@ impl<'a, T: 'static> GpuiBorrow<'a, T> {
         app.start_update();
         let lease = app.entities.lease(&inner);
         Self {
-            inner: Some(lease),
-            app,
+            guard: DropGuard::new((lease, app), |(lease, app)| {
+                app.notify(lease.id);
+                app.entities.end_lease(lease);
+                app.finish_update();
+            }),
         }
     }
 }
 
 impl<'a, T: 'static> std::borrow::Borrow<T> for GpuiBorrow<'a, T> {
     fn borrow(&self) -> &T {
-        self.inner.as_ref().unwrap().borrow()
+        &self.guard.0
     }
 }
 
 impl<'a, T: 'static> std::borrow::BorrowMut<T> for GpuiBorrow<'a, T> {
     fn borrow_mut(&mut self) -> &mut T {
-        self.inner.as_mut().unwrap().borrow_mut()
+        &mut self.guard.0
     }
 }
 
@@ -3802,22 +3835,13 @@ impl<'a, T: 'static> std::ops::Deref for GpuiBorrow<'a, T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
-        self.inner.as_ref().unwrap()
+        &self.guard.0
     }
 }
 
 impl<'a, T: 'static> std::ops::DerefMut for GpuiBorrow<'a, T> {
     fn deref_mut(&mut self) -> &mut T {
-        self.inner.as_mut().unwrap()
-    }
-}
-
-impl<'a, T> Drop for GpuiBorrow<'a, T> {
-    fn drop(&mut self) {
-        let lease = self.inner.take().unwrap();
-        self.app.notify(lease.id);
-        self.app.entities.end_lease(lease);
-        self.app.finish_update();
+        &mut self.guard.0
     }
 }
 
@@ -4022,6 +4046,22 @@ mod test {
 
         let (path, restart_arguments) = restart.await.expect("restart was not requested");
         assert_eq!(path, Some(restart_path));
+        assert_eq!(restart_arguments, arguments);
+    }
+
+    #[gpui::test]
+    async fn test_restart_arguments_can_be_set_after_launch(cx: &mut TestAppContext) {
+        let _application = super::Application(cx.app.clone())
+            .with_restart_arguments(vec![OsString::from("--launch-argument")]);
+        let arguments = vec![OsString::from("paddleboard://open-after-restart")];
+        let restart = cx.expect_restart();
+
+        cx.update(|cx| {
+            cx.set_restart_arguments(arguments.clone());
+            cx.restart();
+        });
+
+        let (_, restart_arguments) = restart.await.expect("restart was not requested");
         assert_eq!(restart_arguments, arguments);
     }
 

@@ -200,6 +200,9 @@ impl ZedAiOnboarding {
             .into_any_element()
     }
 
+    // PaddleBoard: upstream's `render_delta_plan_state` (a Zed Cloud Delta-plan
+    // upsell) is left out; this fork renders no plan-state cards.
+
     fn render_trial_state(&self, cx: &mut App) -> AnyElement {
         v_flex()
             .w_full()
