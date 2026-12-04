@@ -61,3 +61,11 @@ slow-timeout = { period = "300s", terminate-after = 1 }
 [[profile.default.overrides]]
 filter =  'package(editor) and test(test_random_blocks)'
 slow-timeout = { period = "300s", terminate-after = 1 }
+
+# PaddleBoard: upstream's startup-restore test (zed#65463, merged in #142) runs
+# the whole app twice and is CPU-bound: ~17s on its own locally, 58.8s on the
+# ubuntu-latest runner in #142 and killed at the 60s default in #143, while its
+# sibling restore tests take under 2s. Runner speed, not a hang.
+[[profile.default.overrides]]
+filter = 'package(paddleboard) and test(test_draft_made_in_a_window_that_is_still_restoring_is_kept_without_another_save)'
+slow-timeout = { period = "300s", terminate-after = 1 }
