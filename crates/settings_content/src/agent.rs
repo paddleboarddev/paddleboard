@@ -320,9 +320,9 @@ pub struct AgentSettingsContent {
     pub default_profile: Option<Arc<str>>,
     /// The available agent profiles.
     pub profiles: Option<IndexMap<Arc<str>, AgentProfileContent>>,
-    /// Where to show a popup notification when the agent is waiting for user input.
+    /// Whether to show an operating system notification when the agent is waiting for user input.
     ///
-    /// Default: "primary_screen"
+    /// Default: "always"
     pub notify_when_agent_waiting: Option<NotifyWhenAgentWaiting>,
     /// When to play a sound when the agent has either completed its response, or needs user input.
     ///
@@ -368,6 +368,14 @@ pub struct AgentSettingsContent {
     ///
     /// Default: ""
     pub terminal_init_command: Option<String>,
+    /// Maximum size in bytes of a terminal tool command's output that is sent
+    /// to the agent, when the command didn't request specific head/tail lines.
+    /// Output beyond this limit is truncated; a value of `0` discards all
+    /// command output. Larger values give the agent more context from verbose
+    /// commands, but use more of the model's context window per tool call.
+    ///
+    /// Default: 16384
+    pub terminal_output_limit_bytes: Option<u64>,
     /// How thinking blocks should be displayed by default in the agent panel.
     ///
     /// Default: auto
@@ -501,6 +509,19 @@ impl AgentSettingsContent {
             .find(|m| m.provider.0 == provider && m.model == model)
         {
             f(entry);
+        }
+    }
+
+    pub fn update_default_model<F>(&mut self, provider: &str, model: &str, f: F)
+    where
+        F: FnOnce(&mut LanguageModelSelection),
+    {
+        if let Some(default_model) = self
+            .default_model
+            .as_mut()
+            .filter(|m| m.provider.0 == provider && m.model == model)
+        {
+            f(default_model);
         }
     }
 
@@ -690,8 +711,8 @@ fn agent_profile_tools_schema(_: &mut schemars::SchemaGenerator) -> schemars::Sc
 #[serde(rename_all = "snake_case")]
 pub enum NotifyWhenAgentWaiting {
     #[default]
-    PrimaryScreen,
-    AllScreens,
+    #[serde(alias = "primary_screen", alias = "all_screens")]
+    Always,
     Never,
 }
 
@@ -1215,6 +1236,34 @@ mod tests {
         let tool_permissions = settings.tool_permissions.as_ref().unwrap();
         let terminal_rules = tool_permissions.tools.get("terminal").unwrap();
         assert_eq!(terminal_rules.default, Some(ToolPermissionMode::Allow));
+    }
+
+    #[test]
+    fn test_update_default_model_only_updates_matching_model() {
+        let mut settings = AgentSettingsContent::default();
+        settings.set_model(LanguageModelSelection {
+            provider: LanguageModelProviderSetting("anthropic".into()),
+            model: "model-a".into(),
+            enable_thinking: false,
+            effort: Some("low".into()),
+            speed: None,
+        });
+
+        settings.update_default_model("anthropic", "model-b", |default_model| {
+            default_model.effort = Some("high".into())
+        });
+        assert_eq!(
+            settings.default_model.as_ref().unwrap().effort.as_deref(),
+            Some("low")
+        );
+
+        settings.update_default_model("anthropic", "model-a", |default_model| {
+            default_model.effort = Some("high".into())
+        });
+        assert_eq!(
+            settings.default_model.as_ref().unwrap().effort.as_deref(),
+            Some("high")
+        );
     }
 
     #[test]
