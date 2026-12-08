@@ -41,7 +41,6 @@ use std::{
     convert::TryFrom,
     future::Future,
     marker::PhantomData,
-    path::PathBuf,
     sync::{
         Arc, LazyLock, Weak,
         atomic::{AtomicU64, Ordering},
@@ -78,11 +77,16 @@ pub static ADMIN_API_TOKEN: LazyLock<Option<String>> = LazyLock::new(|| {
         .filter(|s| !s.is_empty())
 });
 
+<<<<<<< HEAD
 pub static PADDLEBOARD_APP_PATH: LazyLock<Option<PathBuf>> =
     LazyLock::new(|| std::env::var("PADDLEBOARD_APP_PATH").ok().map(PathBuf::from));
 
 pub static PADDLEBOARD_ALWAYS_ACTIVE: LazyLock<bool> =
     LazyLock::new(|| std::env::var("PADDLEBOARD_ALWAYS_ACTIVE").is_ok_and(|e| !e.is_empty()));
+=======
+pub static ZED_ALWAYS_ACTIVE: LazyLock<bool> =
+    LazyLock::new(|| std::env::var("ZED_ALWAYS_ACTIVE").is_ok_and(|e| !e.is_empty()));
+>>>>>>> zed/main
 
 pub const INITIAL_RECONNECTION_DELAY: Duration = Duration::from_millis(500);
 pub const MAX_RECONNECTION_DELAY: Duration = Duration::from_secs(30);

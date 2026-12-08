@@ -1,6 +1,6 @@
 use futures::FutureExt as _;
 use gpui::{App, SharedString, UpdateGlobal};
-use node_runtime::NodeRuntime;
+use managed_resources::ManagedResourceStore;
 use project::Fs;
 use python::PyprojectTomlManifestProvider;
 use rust::CargoManifestProvider;
@@ -32,9 +32,13 @@ mod harper;
 // distribution to the user's package manager).
 mod java;
 mod json;
+<<<<<<< HEAD
 // PaddleBoard: Kotlin language support (kotlin-language-server, downloaded
 // from fwcd/kotlin-language-server GitHub releases).
 pub(crate) mod kotlin;
+=======
+mod npm;
+>>>>>>> zed/main
 mod package_json;
 // PaddleBoard: PHP language support (intelephense via node_runtime).
 mod php;
@@ -50,7 +54,12 @@ mod yaml;
 
 pub(crate) use package_json::{PackageJson, PackageJsonData};
 
-pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<dyn Fs>, node: NodeRuntime, cx: &mut App) {
+pub fn init(
+    languages: Arc<LanguageRegistry>,
+    fs: Arc<dyn Fs>,
+    node: gpui::Entity<ManagedResourceStore>,
+    cx: &mut App,
+) {
     #[cfg(feature = "load-grammars")]
     languages.register_native_grammars(grammars::native_grammars());
 

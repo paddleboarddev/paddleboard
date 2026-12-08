@@ -49,6 +49,7 @@ actions!(
     ]
 );
 
+<<<<<<< HEAD
 pub fn checkout_branch(
     workspace: &mut Workspace,
     _: &paddleboard_actions::git::CheckoutBranch,
@@ -88,6 +89,8 @@ pub fn open(
     })
 }
 
+=======
+>>>>>>> zed/main
 pub fn popover(
     workspace: WeakEntity<Workspace>,
     modal_style: bool,
@@ -389,7 +392,10 @@ impl BranchList {
         let load_remote_provider_icons = remote_urls_request.map(|remote_urls_request| {
             cx.spawn(async move |this, cx| {
                 maybe!(async move {
-                    let remote_urls = remote_urls_request.await??;
+                    let Ok(remote_urls) = remote_urls_request.await else {
+                        return Ok(());
+                    };
+                    let remote_urls = remote_urls?;
                     let remote_provider_icons =
                         cx.update(|cx| remote_provider_icons(&remote_urls, cx));
                     this.update(cx, |this, cx| {

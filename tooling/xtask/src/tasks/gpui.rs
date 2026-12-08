@@ -1,38 +1,72 @@
 #![allow(clippy::disallowed_methods, reason = "tooling is exempt")]
 
 pub mod crate_graph;
+mod forks;
+mod manifest;
 pub mod publish_plan;
 pub mod registry;
+mod release;
 pub mod validation;
 
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context as _, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use guppy::graph::DependencyDirection;
 
 use crate::tasks::workflows::GitSha;
+
+pub(crate) const GPUI_REPOSITORY: &str = "zed-industries/gpui";
 
 #[derive(Subcommand)]
 pub enum GpuiCommand {
     /// Print the publish plan in dependency-first order
     Plan(GpuiArgs),
+    /// Apply the manifest edits for one repository in a release plan
+    Prepare {
+        #[arg(long)]
+        plan: std::path::PathBuf,
+        #[arg(long)]
+        repository: String,
+        #[arg(long)]
+        checkout: std::path::PathBuf,
+    },
     /// Show the dependency paths that put a crate in the publish list
     Why {
         /// Original Cargo package name
         crate_name: String,
+        /// Path to the GPUI workspace manifest
+        #[arg(long, default_value = "../gpui/Cargo.toml")]
+        manifest_path: PathBuf,
     },
 }
 
 #[derive(Parser)]
 pub struct GpuiArgs {
+    /// Path to the GPUI workspace manifest
+    #[arg(long, default_value = "../gpui/Cargo.toml")]
+    manifest_path: PathBuf,
     /// Full commit SHA to use when checking out workspace crates
     #[arg(long)]
     sha: GitSha,
-    /// Whether this is a dry-run
-    #[arg(short, long, default_value_t = true)]
-    dry_run: std::primitive::bool,
+    /// Update crates.io ownership and trusted publishers before planning
+    #[arg(long)]
+    update_registry: bool,
+    /// Which component of the current crates.io GPUI version to bump
+    #[arg(long, value_enum, default_value = "patch")]
+    bump: ReleaseBump,
+    /// Append the release plan and matrices to the GitHub Actions output file
+    #[arg(long)]
+    workflow_output: Option<std::path::PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ReleaseBump {
+    Major,
+    Minor,
+    Patch,
 }
 
 #[derive(Parser)]
@@ -50,6 +84,11 @@ struct PublishGpuiArgs {
 pub fn run_gpui(command: GpuiCommand) -> Result<()> {
     match command {
         GpuiCommand::Plan(args) => {
+            let graph = crate_graph::load_workspace_graph(&args.manifest_path)?;
+            let dependencies = crate_graph::release_dependencies(&graph)?;
+            let forks = forks::discover(&dependencies)?;
+            let plan = publish_plan::build_publish_plan_with_forks(&graph, &forks)?;
+            validation::validate(&plan, &dependencies)?;
             let token = std::env::var("CARGO_REGISTRY_TOKEN").context(
                 "CARGO_REGISTRY_TOKEN is required to inspect crates.io trusted publishing",
             )?;
@@ -61,20 +100,19 @@ pub fn run_gpui(command: GpuiCommand) -> Result<()> {
             );
             let runtime =
                 tokio::runtime::Runtime::new().context("failed to create Tokio runtime")?;
-            let graph = crate_graph::load_workspace_graph()?;
-            let plan = publish_plan::build_publish_plan(&graph)?;
-            validation::validate(&plan)?;
-            let checked = runtime.block_on(async {
+            let (version, checked) = runtime.block_on(async {
+                let version = registry::next_version(&client, args.bump).await?;
                 let checked = registry::check_plan(&client, &plan).await?;
-                if !args.dry_run {
+                let checked = if args.update_registry {
                     registry::update_crates(&client, &checked).await?;
-                    registry::check_plan(&client, &plan).await
+                    registry::check_plan(&client, &plan).await?
                 } else {
-                    Ok(checked)
-                }
+                    checked
+                };
+                anyhow::Ok((version, checked))
             })?;
             println!(
-                "GPUI publish plan ({} crates, dependencies first):",
+                "GPUI {version} publish plan ({} crates, dependencies first):",
                 plan.len()
             );
             for (entry, checked) in plan.iter().zip(&checked) {
@@ -91,15 +129,29 @@ pub fn run_gpui(command: GpuiCommand) -> Result<()> {
                     checked.state
                 );
             }
+            if let Some(output) = &args.workflow_output {
+                let release = release::build(&graph, &plan, &checked, &args.sha, version)?;
+                release.write_workflow_output(output)?;
+            }
         }
-        GpuiCommand::Why { crate_name } => {
-            let graph = crate_graph::load_workspace_graph()?;
+        GpuiCommand::Prepare {
+            plan,
+            repository,
+            checkout,
+        } => {
+            manifest::prepare(&plan, &repository, &checkout)?;
+        }
+        GpuiCommand::Why {
+            crate_name,
+            manifest_path,
+        } => {
+            let graph = crate_graph::load_workspace_graph(&manifest_path)?;
             let explanation = crate_graph::explain_crate(&graph, &crate_name)?;
             println!(
                 "Why `{crate_name}` is in the GPUI publish list (A -> B means A depends on B):"
             );
             for package in explanation.packages(DependencyDirection::Forward) {
-                if crate_graph::is_gpui_root(package) {
+                if package.in_workspace() {
                     println!("  {} is a GPUI workspace root", package.name());
                 }
             }
