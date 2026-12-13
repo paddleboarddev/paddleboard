@@ -807,6 +807,8 @@ fn main() {
         paddleboard_ui::init(cx);
         // PaddleBoard: Placid mode per-window state (see paddleboard_placid).
         paddleboard_placid::init(cx);
+        // PaddleBoard: Canvas mode per-window state (see paddleboard_canvas).
+        paddleboard_canvas::init(cx);
         ui_prompt::init(cx);
 
         go_to_line::init(cx);

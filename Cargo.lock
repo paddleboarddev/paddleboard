@@ -12479,6 +12479,7 @@ dependencies = [
  "paddleboard_actions",
  "paddleboard_agent_frameworks",
  "paddleboard_ai_dock",
+ "paddleboard_canvas",
  "paddleboard_container_engine",
  "paddleboard_credentials_provider",
  "paddleboard_env_vars",
@@ -12642,6 +12643,26 @@ dependencies = [
  "ui_input",
  "util",
  "which",
+ "workspace",
+]
+
+[[package]]
+name = "paddleboard_canvas"
+version = "0.1.0"
+dependencies = [
+ "collections",
+ "db",
+ "fs",
+ "gpui",
+ "log",
+ "paddleboard_actions",
+ "paddleboard_ui",
+ "project",
+ "settings",
+ "theme",
+ "theme_settings",
+ "ui",
+ "util",
  "workspace",
 ]
 
