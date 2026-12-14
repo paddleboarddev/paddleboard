@@ -638,9 +638,28 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
                 // Must use the in-workspace variant: this handler already runs
                 // inside the workspace's update, so re-entering the entity here
                 // panics. See `paddleboard_placid::set_placid_in_workspace`.
+                // Placid hides every dock and Canvas needs the agent's, so the
+                // two modes are exclusive.
+                paddleboard_canvas::set_canvas_in_workspace::<agent_ui::AgentPanel>(
+                    workspace, false, window, cx,
+                );
                 paddleboard_placid::toggle_in_workspace(workspace, window, cx);
             },
         );
+
+        // PaddleBoard: Canvas mode (chat first, files in a drawer), from the
+        // status bar button and the command palette.
+        workspace.register_action(
+            |workspace, _: &paddleboard_actions::canvas::ToggleCanvasMode, window, cx| {
+                paddleboard_placid::set_placid_in_workspace(workspace, false, window, cx);
+                paddleboard_canvas::toggle_in_workspace::<agent_ui::AgentPanel>(
+                    workspace, window, cx,
+                );
+            },
+        );
+        // PaddleBoard: new windows open in Canvas mode if the last one was left
+        // in it. The agent panel loads later; the mode applies when it arrives.
+        paddleboard_canvas::restore_in_workspace::<agent_ui::AgentPanel>(workspace, window, cx);
 
         let cursor_position =
             cx.new(|_| go_to_line::cursor_position::CursorPosition::new(workspace));
@@ -661,6 +680,9 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
         // as the way back out.
         let placid_status_item =
             cx.new(|cx| paddleboard_placid::PlacidStatusItem::new(workspace, cx));
+        // PaddleBoard: Canvas mode toggle, next to Placid.
+        let canvas_status_item =
+            cx.new(|cx| paddleboard_canvas::CanvasStatusItem::new(workspace, cx));
         // PaddleBoard: in-app update progress. Upstream's only indicator lives in
         // the title bar behind a Zed Cloud connection state PaddleBoard never
         // reaches, so without this an update downloads, installs, and waits for a
@@ -697,6 +719,8 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             status_bar.add_right_item(set_sail_status_item, window, cx);
             // PaddleBoard: Placid mode toggle.
             status_bar.add_right_item(placid_status_item, window, cx);
+            // PaddleBoard: Canvas mode toggle.
+            status_bar.add_right_item(canvas_status_item, window, cx);
             // PaddleBoard: rarely visible, so it sits left of the fixed items and
             // reads as transient rather than displacing the ones people navigate
             // by position.
@@ -6432,6 +6456,7 @@ mod tests {
                 "browser",
                 "buffer_search",
                 "call_hierarchy",
+                "canvas",
                 "cli",
                 "client",
                 "collab",

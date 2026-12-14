@@ -1054,6 +1054,20 @@ pub mod set_sail {
     );
 }
 
+pub mod canvas {
+    use gpui::actions;
+
+    actions!(
+        canvas,
+        [
+            /// Toggles Canvas mode: the agent chat fills the window, and files
+            /// and diffs open in a drawer beside it. Restores the previous
+            /// layout on exit.
+            ToggleCanvasMode,
+        ]
+    );
+}
+
 pub mod placid {
     use gpui::actions;
 
