@@ -119,7 +119,7 @@ correct something after a release, ship the next patch version rather than re-ta
 ## The binary
 
 **Live since v0.1.14.** The tag triggers `release.yml`, which builds, signs, notarizes and
-staples on a `macos-15` runner (Team `H7YGQM6U9W`) and attaches the assets to the GitHub
+staples on a `macos-26` runner (Team `H7YGQM6U9W`) and attaches the assets to the GitHub
 Release: `PaddleBoard-aarch64.dmg` and `paddleboard-linux-x86_64.tar.gz`. A release is a
 downloadable app, not just source + tag.
 
