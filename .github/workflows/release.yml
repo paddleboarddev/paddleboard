@@ -51,22 +51,17 @@ permissions:
 
 jobs:
   macos:
-    # PaddleBoard: macos-15 (Xcode 16.x / newer libc++). macos-14's Xcode 15.4
-    # libc++ fails to compile the inherited webrtc-sys cxx bridge under C++20
-    # (rust::Slice iterator not treated as a contiguous_iterator). Local builds
-    # on a newer Xcode compile it fine, so match the runner toolchain to that.
+    # PaddleBoard: macos-26, because script/bundle-mac requires the macOS 26 SDK
+    # since upstream #65994 (merged here 2026-11-24) and macos-15's Xcode 16.4
+    # ships the 15.5 SDK. v0.4.0's first macOS job died on that check in seconds.
     #
-    # PaddleBoard: staying on macos-15 is now also a product decision, reviewed
-    # 2026-09-29 and deliberately deferred past the v0.3.0 beta. macOS 26+ only
-    # applies its new design language to apps compiled against the 26+ SDK
-    # (there is an opt-OUT plist key, `UIDesignRequiresCompatibility`, but no
-    # opt-in), so shipping from this runner means release builds keep the legacy
-    # native chrome — titlebar, traffic lights, menus, file dialogs — on macOS
-    # 26 and 27. gpui draws the app body itself, so only that chrome is affected.
-    # Moving to macos-26 is the ONLY way to change it, and it re-validates the
-    # webrtc-sys C++20 bridge plus a 110-190 min notarized build, so it is a
-    # post-beta change. The compile-check gate already runs on macos-26.
-    runs-on: macos-15
+    # This settles the native-chrome decision deferred on 2026-09-29: macOS 26+
+    # applies its new design language (titlebar, traffic lights, menus, file
+    # dialogs) to apps built against the 26+ SDK, so release builds now get it.
+    # gpui draws the app body itself, so only that chrome changes. The compile-
+    # check gate already builds the whole app on macos-26, which covers the
+    # webrtc-sys C++20 bridge that once pinned this job off macos-14.
+    runs-on: macos-26
     environment: release
     # RELEASING.md observes 110-190 min for this build, so 240 is headroom rather
     # than a target. It exists because the DEFAULT is 360: a job wedged on a
