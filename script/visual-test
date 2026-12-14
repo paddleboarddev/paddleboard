@@ -37,14 +37,14 @@ done
 
 cd "$(dirname "$0")/.."
 
-"${CARGO:-cargo}" build -p paddleboard --bin zed_visual_test_runner --features visual-tests
+"${CARGO:-cargo}" build -p paddleboard --bin zed-visual-test-runner --features visual-tests
 
 if [[ "$update_baseline" == "1" ]]; then
     # Re-record rather than compare. Review the resulting PNG diff in git before
     # committing: an updated baseline silently ratifies whatever it captured,
     # including a regression you meant to catch.
     UPDATE_BASELINE=1 exec "${CARGO:-cargo}" run -p paddleboard \
-        --bin zed_visual_test_runner --features visual-tests
+        --bin zed-visual-test-runner --features visual-tests
 fi
 
-exec "${CARGO:-cargo}" run -p paddleboard --bin zed_visual_test_runner --features visual-tests
+exec "${CARGO:-cargo}" run -p paddleboard --bin zed-visual-test-runner --features visual-tests
