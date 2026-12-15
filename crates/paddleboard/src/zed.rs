@@ -1036,8 +1036,7 @@ async fn initialize_agent_panel(
             workspace
                 .register_action(agent_ui::AgentPanel::toggle_focus)
                 .register_action(agent_ui::AgentPanel::focus)
-                .register_action(agent_ui::AgentPanel::toggle)
-                .register_action(agent_ui::InlineAssistant::inline_assist);
+                .register_action(agent_ui::AgentPanel::toggle);
         }
     })?;
 
@@ -1623,6 +1622,10 @@ fn initialize_pane(
     });
 }
 
+struct PendingAboutWindow;
+
+impl gpui::Global for PendingAboutWindow {}
+
 fn open_about_window(cx: &mut App) {
     fn about_window_icon(release_channel: ReleaseChannel) -> Arc<Image> {
         let bytes = match release_channel {
@@ -1806,6 +1809,10 @@ fn open_about_window(cx: &mut App) {
             .log_err();
         return;
     }
+    if cx.has_global::<PendingAboutWindow>() {
+        return;
+    }
+    cx.set_global(PendingAboutWindow);
 
     let window_size = Size {
         width: px(440.),
@@ -1813,7 +1820,7 @@ fn open_about_window(cx: &mut App) {
     };
     let display_id = cx.active_display().map(|display| display.id());
 
-    cx.open_window(
+    let open_window = cx.open_window(
         WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some("About PaddleBoard".into()),
@@ -1835,8 +1842,15 @@ fn open_about_window(cx: &mut App) {
             focus_handle.focus(window, cx);
             about_window
         },
-    )
-    .log_err();
+    );
+    cx.spawn(async move |cx| {
+        let result = open_window.await;
+        cx.update(|cx| {
+            cx.remove_global::<PendingAboutWindow>();
+        });
+        result.map(|_| ())
+    })
+    .detach_and_log_err(cx);
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -2493,7 +2507,6 @@ const AI_ACTION_NAMESPACES: &[&str] = &[
     "agent::",
     "assistant::",
     "edit_prediction::",
-    "inline_assistant::",
     "zeta::",
 ];
 
@@ -2920,53 +2933,46 @@ pub(crate) fn eager_load_active_theme_and_icon_theme(fs: Arc<dyn Fs>, cx: &mut A
     }
 
     let executor = cx.background_executor();
-    let reload_tasks = parking_lot::Mutex::new(Vec::with_capacity(themes_to_load.len()));
-
     let mut themes_to_load = themes_to_load.into_iter().flatten().peekable();
 
     if themes_to_load.peek().is_none() {
         return;
     }
 
-    cx.foreground_executor().block_on(executor.scoped(|scope| {
-        for load_target in themes_to_load {
-            let theme_registry = &theme_registry;
-            let reload_tasks = &reload_tasks;
-            let fs = fs.clone();
+    let reload_tasks = themes_to_load.map(|load_target| {
+        let theme_registry = theme_registry.clone();
+        let fs = fs.clone();
 
-            scope.spawn(async move {
-                match load_target {
-                    LoadTarget::Theme(theme_path) => {
-                        if let Some(bytes) = fs
-                            .load_bytes(&theme_path)
-                            .await
-                            .with_context(|| format!("loading theme bytes from {theme_path:?}"))
-                            .log_err()
-                            && load_user_theme(theme_registry, &bytes).log_err().is_some()
-                        {
-                            reload_tasks.lock().push(ReloadTarget::Theme);
-                        }
-                    }
-                    LoadTarget::IconTheme((icon_theme_path, icons_root_path)) => {
-                        if let Some(bytes) = fs
-                            .load_bytes(&icon_theme_path)
-                            .await
-                            .with_context(|| format!("loading icon bytes from {icon_theme_path:?}"))
-                            .log_err()
-                            && theme_registry
-                                .load_icon_theme(&icon_theme_path, &icons_root_path, bytes)
-                                .log_err()
-                                .is_some()
-                        {
-                            reload_tasks.lock().push(ReloadTarget::IconTheme);
-                        }
-                    }
+        executor.spawn(async move {
+            match load_target {
+                LoadTarget::Theme(theme_path) => {
+                    let bytes = fs
+                        .load_bytes(&theme_path)
+                        .await
+                        .with_context(|| format!("loading theme bytes from {theme_path:?}"))
+                        .log_err()?;
+                    load_user_theme(&theme_registry, &bytes).log_err()?;
+                    Some(ReloadTarget::Theme)
                 }
-            });
-        }
-    }));
+                LoadTarget::IconTheme((icon_theme_path, icons_root_path)) => {
+                    let bytes = fs
+                        .load_bytes(&icon_theme_path)
+                        .await
+                        .with_context(|| format!("loading icon bytes from {icon_theme_path:?}"))
+                        .log_err()?;
+                    theme_registry
+                        .load_icon_theme(&icon_theme_path, &icons_root_path, bytes)
+                        .log_err()?;
+                    Some(ReloadTarget::IconTheme)
+                }
+            }
+        })
+    });
+    let reload_targets = cx
+        .foreground_executor()
+        .block_on(futures::future::join_all(reload_tasks));
 
-    for reload_target in reload_tasks.into_inner() {
+    for reload_target in reload_targets.into_iter().flatten() {
         match reload_target {
             ReloadTarget::Theme => theme_settings::reload_theme(cx),
             ReloadTarget::IconTheme => theme_settings::reload_icon_theme(cx),
@@ -2991,10 +2997,8 @@ mod tests {
     use http_client::BlockedHttpClient;
     use language::LanguageRegistry;
     use languages::{markdown_lang, rust_lang};
-    use node_runtime::NodeRuntime;
     use pretty_assertions::{assert_eq, assert_ne};
     use project::{Project, ProjectPath};
-    use prompt_store::PromptBuilder;
     use remote::RemoteClient;
     use remote_server::{HeadlessAppState, HeadlessProject};
     use semver::Version;
@@ -3187,16 +3191,18 @@ mod tests {
 
         server_cx.update(HeadlessProject::init);
         let http_client = Arc::new(BlockedHttpClient);
-        let node_runtime = NodeRuntime::unavailable();
         let languages = Arc::new(LanguageRegistry::new(server_cx.executor()));
         let extension_host_proxy = Arc::new(ExtensionHostProxy::new());
         let _headless = server_cx.new(|cx| {
             HeadlessProject::new(
                 HeadlessAppState {
-                    session: server_session,
+                    session: server_session.clone(),
                     fs: remote_fs,
                     http_client,
-                    node_runtime,
+                    managed_resources: HeadlessProject::create_managed_resources(
+                        server_session,
+                        cx,
+                    ),
                     languages,
                     extension_host_proxy,
                     startup_time: std::time::Instant::now(),
@@ -4130,10 +4136,13 @@ mod tests {
             let _headless = server_cx.new(|cx| {
                 HeadlessProject::new(
                     HeadlessAppState {
-                        session: server_session,
+                        session: server_session.clone(),
                         fs: remote_fs.clone(),
                         http_client: Arc::new(BlockedHttpClient),
-                        node_runtime: NodeRuntime::unavailable(),
+                        managed_resources: HeadlessProject::create_managed_resources(
+                            server_session,
+                            cx,
+                        ),
                         languages,
                         extension_host_proxy: Arc::new(ExtensionHostProxy::new()),
                         startup_time: std::time::Instant::now(),
@@ -6484,7 +6493,6 @@ mod tests {
                 "highlights_tree_view",
                 "icon_theme_selector",
                 "image_viewer",
-                "inline_assistant",
                 "journal",
                 "keymap_editor",
                 "keystroke_input",
@@ -6686,7 +6694,7 @@ mod tests {
         cx.set_global(settings);
         let languages = LanguageRegistry::test(cx.executor());
         let languages = Arc::new(languages);
-        let node_runtime = node_runtime::NodeRuntime::unavailable();
+        let node_runtime = cx.new(|_| managed_resources::ManagedResourceStore::default());
         cx.update(|cx| {
             languages::init(languages.clone(), fs, node_runtime, cx);
         });
@@ -6872,7 +6880,6 @@ mod tests {
             web_search::init(cx);
             paddleboard_git_graph::init(cx);
             web_search_providers::init(app_state.client.clone(), app_state.user_store.clone(), cx);
-            let prompt_builder = PromptBuilder::load(app_state.fs.clone(), false, cx);
             project::AgentRegistryStore::init_global(
                 cx,
                 app_state.fs.clone(),
@@ -6880,7 +6887,6 @@ mod tests {
             );
             agent_ui::init(
                 app_state.fs.clone(),
-                prompt_builder,
                 app_state.languages.clone(),
                 true,
                 false,
@@ -7156,8 +7162,6 @@ mod tests {
     async fn test_disable_ai_filters_keybindings(cx: &mut gpui::TestAppContext) {
         let _app_state = init_keymap_test(cx);
 
-        // With AI enabled, the default keymap should include the assistant
-        // bindings that intercept e.g. ctrl-enter in the editor.
         cx.update(load_default_keymap);
         cx.update(|cx| {
             let keymap = cx.key_bindings();
@@ -7195,11 +7199,16 @@ mod tests {
         });
 
         // User-defined bindings to AI actions should also be filtered.
+<<<<<<< HEAD:crates/paddleboard/src/zed.rs
         let user_binding = KeyBinding::new(
             "ctrl-enter",
             paddleboard_actions::assistant::InlineAssist { prompt: None },
             None,
         );
+=======
+        let user_binding =
+            KeyBinding::new("ctrl-enter", zed_actions::agent::AddSelectionToThread, None);
+>>>>>>> zed/main:crates/zed/src/zed.rs
         cx.update(|cx| reload_keymaps(cx, vec![user_binding]));
         cx.update(|cx| {
             let keymap = cx.key_bindings();
@@ -10351,7 +10360,16 @@ mod tests {
         .await;
         let windows = cx.windows();
         assert_eq!(windows.len(), 1);
-        windows[0].downcast::<MultiWorkspace>().unwrap()
+        let window = windows[0].downcast::<MultiWorkspace>().unwrap();
+        assert!(
+            window
+                .read_with(cx, |multi_workspace, cx| {
+                    multi_workspace.workspace().read(cx).is_restoring()
+                })
+                .unwrap(),
+            "the startup wait must end before the saved tabs are restored"
+        );
+        window
     }
 
     fn open_tab_with_text(
@@ -10784,10 +10802,13 @@ mod tests {
         let _headless = server_cx.new(|cx| {
             HeadlessProject::new(
                 HeadlessAppState {
-                    session: server_session,
+                    session: server_session.clone(),
                     fs: remote_fs,
                     http_client: Arc::new(BlockedHttpClient),
-                    node_runtime: NodeRuntime::unavailable(),
+                    managed_resources: HeadlessProject::create_managed_resources(
+                        server_session,
+                        cx,
+                    ),
                     languages: Arc::new(LanguageRegistry::new(cx.background_executor().clone())),
                     extension_host_proxy: Arc::new(ExtensionHostProxy::new()),
                     startup_time: std::time::Instant::now(),

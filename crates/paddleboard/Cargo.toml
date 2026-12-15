@@ -1,11 +1,16 @@
 [package]
 description = "The fast, collaborative code editor."
 edition.workspace = true
+<<<<<<< HEAD:crates/paddleboard/Cargo.toml
 name = "paddleboard"
 # PaddleBoard: own version line, decoupled from upstream Zed's number. Only ever
 # increment — keep-ours on the weekly merge if upstream tries to reset it.
 # Must match the release tag `v<version>` — release.yml validates this on a signed cut.
 version = "0.4.0"
+=======
+name = "zed"
+version = "1.34.0"
+>>>>>>> zed/main:crates/zed/Cargo.toml
 publish.workspace = true
 license = "GPL-3.0-or-later"
 default-run = "paddleboard"
@@ -19,7 +24,6 @@ tracy = ["ztracing/tracy"]
 track-project-leak = ["gpui/leak-detection"]
 test-support = [
     "gpui/test-support",
-    "gpui_platform/screen-capture",
     "dep:image",
     "workspace/test-support",
     "project/test-support",
@@ -32,7 +36,6 @@ test-support = [
 ]
 visual-tests = [
     "gpui/test-support",
-    "gpui_platform/screen-capture",
     "gpui_platform/test-support",
     "dep:image",
     "dep:tempfile",
@@ -130,7 +133,6 @@ go_to_line.workspace = true
 system_specs.workspace = true
 gpui = { workspace = true, features = ["profiler", "stacker"] }
 gpui_platform = { workspace = true, features = [
-    "screen-capture",
     "font-kit",
     "wayland",
     "x11",
@@ -169,6 +171,7 @@ line_ending_selector.workspace = true
 lsp_command_selector.workspace = true
 log.workspace = true
 lsp_locations.workspace = true
+managed_resources.workspace = true
 markdown.workspace = true
 markdown_preview.workspace = true
 menu.workspace = true
@@ -176,7 +179,6 @@ migrator.workspace = true
 mimalloc = { version = "0.1", optional = true }
 nc.workspace = true
 miniprofiler_ui.workspace = true
-node_runtime.workspace = true
 notifications.workspace = true
 onboarding.workspace = true
 outline.workspace = true
@@ -189,7 +191,6 @@ project.workspace = true
 project_panel.workspace = true
 project_symbols.workspace = true
 project_bookmarks.workspace = true
-prompt_store.workspace = true
 proto.workspace = true
 recent_projects.workspace = true
 release_channel.workspace = true
@@ -206,7 +207,6 @@ session.workspace = true
 settings.workspace = true
 settings_profile_selector.workspace = true
 settings_ui.workspace = true
-shellexpand.workspace = true
 sidebar.workspace = true
 smol.workspace = true
 snippet_provider.workspace = true
@@ -235,7 +235,6 @@ util.workspace = true
 uuid.workspace = true
 vim.workspace = true
 vim_mode_setting.workspace = true
-watch.workspace = true
 web_search.workspace = true
 web_search_providers.workspace = true
 which_key.workspace = true

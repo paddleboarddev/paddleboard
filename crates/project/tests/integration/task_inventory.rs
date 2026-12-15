@@ -792,7 +792,6 @@ async fn test_worktree_tasks_file_update_keeps_history_of_unchanged_tasks(cx: &m
 }
 
 fn init_test(_cx: &mut TestAppContext) {
-    zlog::init_test();
     TaskStore::init(None);
 }
 

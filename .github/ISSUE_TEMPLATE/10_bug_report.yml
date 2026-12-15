@@ -127,9 +127,16 @@ body:
       label: For AI or agent issues — model and provider
       description: Which model, which provider, and where you were running it. For a local-model problem, say which GGUF.
       placeholder: |
+<<<<<<< HEAD
         - Provider: (Anthropic API key, OpenAI, Google, Vertex, Copilot, an openai_compatible endpoint, managed local models, …)
         - Model: (Claude Sonnet 4.5, gemma-3n-e4b, gpt-5, …)
         - Where: (agent panel, inline assistant, terminal assistant, a subagent, Scion)
         - Persona in use, MCP servers connected, sandbox on or off:
+=======
+        - Provider: (Anthropic via ZedPro, Anthropic via API key, Copilot Chat, Mistral, OpenAI, etc.)
+        - Model Name: (Claude Sonnet 4.5, Gemini 3.1 Pro, GPT-5)
+        - Feature: (Agent Panel, Edit Prediction, or Git commit message generation)
+        - Other details (ACPs, MCPs, other settings, etc.):
+>>>>>>> zed/main
     validations:
       required: false
