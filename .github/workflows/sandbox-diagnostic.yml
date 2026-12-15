@@ -1,0 +1,74 @@
+name: Sandbox diagnostic (throwaway)
+
+# PaddleBoard: DIAGNOSTIC ONLY, not for merge. Runs the sandbox crate's tests on
+# Ubuntu 24.04 and 26.04 with ZED_TEST_SANDBOX_REQUIRE_ENFORCED=1, so a host
+# that cannot run bwrap fails with its reason instead of silently skipping, to
+# learn why network_events_report_denied_hosts sees no denied request on 26.04.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/sandbox-diagnostic.yml
+      - crates/sandbox/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  sandbox:
+    name: sandbox tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build dependencies
+        run: ./script/linux
+
+      - name: Install bubblewrap
+        run: sudo apt-get install -y bubblewrap
+
+      - name: Host facts
+        run: |
+          set -x
+          cat /etc/os-release | head -3
+          uname -r
+          command -v bwrap && bwrap --version
+          ls -l "$(command -v bwrap)"
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces || true
+          ls /etc/apparmor.d | grep -i -E 'bwrap|userns' || true
+          curl --version | head -1
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-net -- true && echo "bwrap userns+netns: OK" || echo "bwrap userns+netns: FAILED"
+
+      - name: Set up Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: sandbox-diagnostic-${{ matrix.os }}
+          cache-on-failure: true
+
+      - name: cargo nextest run -p sandbox
+        env:
+          CC: clang
+          CXX: clang++
+          ZED_TEST_SANDBOX_REQUIRE_ENFORCED: "1"
+        run: cargo nextest run --locked --no-fail-fast --no-capture -p sandbox

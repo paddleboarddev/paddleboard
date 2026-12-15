@@ -1765,10 +1765,36 @@ mod tests {
 
             // The proxy denies the host before resolving it, so this needs no
             // network access.
-            run_sandboxed(
+            // PaddleBoard: DIAGNOSTIC ONLY, not for merge. Prints what the
+            // sandboxed command sees and what curl did, to find out why no
+            // denied request reaches the proxy on Ubuntu 26.04.
+            let environment = run_shell(
+                &mut sandbox,
+                "env | grep -i proxy; command -v curl; curl --version | head -1; ip -brief addr 2>&1 || true",
+            );
+            eprintln!(
+                "[diag] allow_system_network_services={allow_system_network_services} env: status={:?}\nstdout:\n{}\nstderr:\n{}",
+                environment.status,
+                String::from_utf8_lossy(&environment.stdout),
+                String::from_utf8_lossy(&environment.stderr)
+            );
+            let curl = run_sandboxed(
                 &mut sandbox,
                 "/usr/bin/curl",
-                &["--silent", "--max-time", "10", "https://denied.example/"],
+                &[
+                    "--silent",
+                    "--show-error",
+                    "--verbose",
+                    "--max-time",
+                    "10",
+                    "https://denied.example/",
+                ],
+            );
+            eprintln!(
+                "[diag] curl: status={:?}\nstdout:\n{}\nstderr:\n{}",
+                curl.status,
+                String::from_utf8_lossy(&curl.stdout),
+                String::from_utf8_lossy(&curl.stderr)
             );
             sandbox.drop_on_current_thread();
 
