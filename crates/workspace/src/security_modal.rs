@@ -193,11 +193,17 @@ impl Render for SecurityModal {
                                 .color(Color::Muted),
                             )
                             .child(
+<<<<<<< HEAD
                                 // PaddleBoard: name the real project settings folder.
                                 Label::new(format!(
                                     "Review {}/settings.json for any extensions or commands configured by this project.",
                                     paths::local_settings_folder_name()
                                 ))
+=======
+                                Label::new(
+                                    "Review .zed/settings.json and .devcontainer for any extensions or commands configured by this project.",
+                                )
+>>>>>>> zed/main
                                 .color(Color::Muted),
                             ),
                     )
@@ -206,7 +212,8 @@ impl Render for SecurityModal {
                             .child(Label::new("Restricted Mode prevents:").color(Color::Muted))
                             .child(ListBulletItem::new("Project settings from being applied"))
                             .child(ListBulletItem::new("Language servers from running"))
-                            .child(ListBulletItem::new("MCP Server integrations from installing")),
+                            .child(ListBulletItem::new("MCP Server integrations from installing"))
+                            .child(ListBulletItem::new("Dev containers from starting")),
                     )
                     .map(|this| {
                         let Some(trust_label) = trust_label else {
