@@ -41,7 +41,16 @@ env:
 jobs:
   linux:
     name: Linux (fork-touched upstream crates)
-    runs-on: ubuntu-latest
+    # PaddleBoard: pinned, because ubuntu-latest became ubuntu-26.04 in
+    # November 2026 and two upstream tests fail only there.
+    # test_remote_command_inherits_shell_environment symlinks /usr/bin/printenv
+    # under another name, and 26.04's uutils coreutils refuses to run that
+    # ("Requested utility ... does not match executable name").
+    # sandbox::network_events_report_denied_hosts sees no denied request from
+    # curl. Both passed on 24.04 on the same commit, and upstream's own CI does
+    # not run 26.04, so this keeps the weekly signal about our code, not the
+    # image. Move to 26.04 once upstream does or both are fixed there.
+    runs-on: ubuntu-24.04
     # ~85 min estimated warm from local timings scaled to this runner. Weekly runs
     # usually start cold, because GitHub evicts caches unused for 7 days and
     # test.yml's caches live on PR refs this job cannot read.
