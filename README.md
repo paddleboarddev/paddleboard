@@ -29,6 +29,8 @@ PaddleBoard keeps Zed's speed, GPU-accelerated rendering, LSP, debugger, termina
 
 > ✅ **Signed & notarized.** macOS downloads are code-signed with an Apple Developer ID and notarized by Apple, so they open without a Gatekeeper warning. Linux ships as an x86_64 tarball. Windows ships as an **unsigned preview** zip: SmartScreen warns on first run, there is no installer or in-app update, and managed Local Models are unavailable — see [docs.paddleboard.dev/windows](https://docs.paddleboard.dev/windows.html).
 
+![Zed screenshot](./assets/readme/screenshot.png)
+
 ---
 
 ## What PaddleBoard does differently

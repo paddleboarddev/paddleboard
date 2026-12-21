@@ -187,14 +187,32 @@ impl ZedAiOnboarding {
     fn render_free_plan_state(&self, _cx: &mut App) -> AnyElement {
         let _ = self.account_too_young;
 
+<<<<<<< HEAD
+=======
+    fn render_plan_without_hosted_models_state(&self) -> AnyElement {
+>>>>>>> zed/main
         v_flex()
             .relative()
             .gap_1()
             .child(Headline::new("Welcome to PaddleBoard AI"))
             .child(
+<<<<<<< HEAD
                 Label::new("Configure a language model provider to get started.")
                     .color(Color::Muted)
                     .mb_2(),
+=======
+                Label::new(
+                    "Your organization's plan doesn't have access to Zed's hosted models. Create a new organization to subscribe to a plan that does.",
+                )
+                .color(Color::Muted)
+                .mb_2(),
+            )
+            .child(
+                Button::new("manage_subscription", "Manage Subscription")
+                    .full_width()
+                    .style(ButtonStyle::Tinted(ui::TintColor::Accent))
+                    .on_click(|_, _window, cx| cx.open_url(&zed_urls::account_url(cx))),
+>>>>>>> zed/main
             )
             .children(self.render_dismiss_button())
             .into_any_element()
@@ -284,8 +302,28 @@ impl ZedAiOnboarding {
 // etc.) are still defined above so upstream merges resolve cleanly into
 // their bodies; nothing calls them after this render returns empty.
 impl RenderOnce for ZedAiOnboarding {
+<<<<<<< HEAD
     fn render(self, _window: &mut ui::Window, _cx: &mut App) -> impl IntoElement {
         div().into_any_element()
+=======
+    fn render(self, _window: &mut ui::Window, cx: &mut App) -> impl IntoElement {
+        if matches!(self.sign_in_status, SignInStatus::SignedIn) {
+            match self.plan {
+                None => self.render_free_plan_state(cx),
+                Some(Plan::ZedFree) => self.render_free_plan_state(cx),
+                Some(Plan::ZedTrial | Plan::ZedPayAsYouGo) => {
+                    self.render_plan_without_hosted_models_state()
+                }
+                Some(Plan::ZedProTrial) => self.render_trial_state(cx),
+                Some(Plan::ZedPro) => self.render_pro_plan_state(cx),
+                Some(Plan::ZedBusiness) => self.render_business_plan_state(cx),
+                Some(Plan::ZedVip) => self.render_vip_plan_state(cx),
+                Some(Plan::ZedStudent) => self.render_student_plan_state(cx),
+            }
+        } else {
+            self.render_sign_in_disclaimer(cx)
+        }
+>>>>>>> zed/main
     }
 }
 

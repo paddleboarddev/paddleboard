@@ -12,8 +12,8 @@ pub enum Plan {
     ZedBusiness,
     ZedVip,
     ZedStudent,
-    DeltaTrial,
-    DeltaPayAsYouGo,
+    ZedTrial,
+    ZedPayAsYouGo,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -24,7 +24,6 @@ pub struct PlanInfo {
     pub subscription_period: Option<SubscriptionPeriod>,
     pub usage: cloud_llm_client::CurrentUsage,
     pub trial_started_at: Option<Timestamp>,
-    pub delta_trial_started_at: Option<Timestamp>,
     pub is_account_too_young: bool,
     pub has_overdue_invoices: bool,
 }
@@ -68,10 +67,10 @@ mod tests {
         let plan = serde_json::from_value::<Plan>(json!("zed_student")).unwrap();
         assert_eq!(plan, Plan::ZedStudent);
 
-        let plan = serde_json::from_value::<Plan>(json!("delta_trial")).unwrap();
-        assert_eq!(plan, Plan::DeltaTrial);
+        let plan = serde_json::from_value::<Plan>(json!("zed_trial")).unwrap();
+        assert_eq!(plan, Plan::ZedTrial);
 
-        let plan = serde_json::from_value::<Plan>(json!("delta_pay_as_you_go")).unwrap();
-        assert_eq!(plan, Plan::DeltaPayAsYouGo);
+        let plan = serde_json::from_value::<Plan>(json!("zed_pay_as_you_go")).unwrap();
+        assert_eq!(plan, Plan::ZedPayAsYouGo);
     }
 }
