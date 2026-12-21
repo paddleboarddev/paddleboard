@@ -610,8 +610,6 @@ pub mod agent {
             /// Opens the agent settings UI.
             #[action(deprecated_aliases = ["agent::OpenConfiguration"])]
             OpenSettings,
-            /// Opens the agent onboarding modal.
-            OpenOnboardingModal,
             /// Resets the agent onboarding state.
             ResetOnboarding,
             /// Starts a chat conversation with the agent.
@@ -686,10 +684,14 @@ pub mod agent {
 }
 
 pub mod assistant {
+<<<<<<< HEAD:crates/paddleboard_actions/src/lib.rs
     use gpui::{Action, actions};
     use schemars::JsonSchema;
     use serde::Deserialize;
     use uuid::Uuid;
+=======
+    use gpui::actions;
+>>>>>>> zed/main:crates/zed_actions/src/lib.rs
 
     actions!(
         agent,
@@ -717,6 +719,7 @@ pub mod assistant {
             ManageSkills,
         ]
     );
+<<<<<<< HEAD:crates/paddleboard_actions/src/lib.rs
 
     /// Opens the rules library for managing agent rules and prompts.
     #[derive(PartialEq, Clone, Default, Debug, Deserialize, JsonSchema, Action)]
@@ -734,6 +737,8 @@ pub mod assistant {
     pub struct InlineAssist {
         pub prompt: Option<String>,
     }
+=======
+>>>>>>> zed/main:crates/zed_actions/src/lib.rs
 }
 
 /// Opens the recent projects interface.
@@ -977,8 +982,13 @@ pub mod agents_sidebar {
         [
             /// Moves focus to the sidebar's search/filter editor.
             FocusSidebarFilter,
+<<<<<<< HEAD:crates/paddleboard_actions/src/lib.rs
             /// Moves the current workspace into a new window.
             MoveWorkspaceToNewWindow,
+=======
+            /// Opens the modal that imports threads from external agents.
+            ImportThreads,
+>>>>>>> zed/main:crates/zed_actions/src/lib.rs
         ]
     );
 }

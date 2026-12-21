@@ -1,43 +1,22 @@
-use std::{cell::RefCell, sync::mpsc::Receiver};
+use std::{ffi::OsString, mem::DropGuard, path::PathBuf, thread};
 
 use anyhow::{Context as _, Result};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        Graphics::Gdi::{
-            BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET,
-            DeleteObject, EndPaint, FW_NORMAL, LOGFONTW, OUT_TT_ONLY_PRECIS, PAINTSTRUCT,
-            ReleaseDC, SelectObject, TextOutW,
-        },
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Controls::{PBM_SETRANGE, PBM_SETSTEP, PBM_STEPIT, PROGRESS_CLASS},
-            WindowsAndMessaging::{
-                CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-                GWLP_USERDATA, GetDesktopWindow, GetWindowLongPtrW, GetWindowRect, HICON,
-                IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, LoadImageW, PostQuitMessage, RegisterClassW,
-                SPI_GETICONTITLELOGFONT, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW,
-                SetWindowLongPtrW, SystemParametersInfoW, WINDOW_EX_STYLE, WM_CLOSE, WM_CREATE,
-                WM_DESTROY, WM_NCCREATE, WM_PAINT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_TOPMOST,
-                WS_POPUP, WS_VISIBLE,
-            },
-        },
+        Foundation::*,
+        System::LibraryLoader::*,
+        UI::{Controls::*, WindowsAndMessaging::*},
     },
-    core::HSTRING,
+    core::{HSTRING, PCWSTR, w},
 };
 
-use crate::{
-    updater::JOBS,
-    windows_impl::{WM_JOB_UPDATED, WM_TERMINATE, show_error},
-};
+use crate::updater::{JOBS, perform_update};
 
-#[repr(C)]
-#[derive(Debug)]
-struct DialogInfo {
-    rx: Receiver<Result<()>>,
-    progress_bar: isize,
-}
+const PROGRESS_BAR: i32 = 100;
+const WM_JOB_UPDATED: u32 = WM_APP + 1;
+const WM_FINISHED: u32 = WM_APP + 2;
 
+<<<<<<< HEAD
 pub(crate) fn create_dialog_window(receiver: Receiver<Result<()>>) -> Result<HWND> {
     unsafe {
         let class_name = windows::core::w!("PaddleBoard-Auto-Updater-Dialog-Class");
@@ -193,46 +172,126 @@ unsafe extern "system" fn wnd_proc(
                     // PaddleBoard: product name, renamed from upstream's "Zed".
                     log::error!("Failed to update PaddleBoard: {:?}", e);
                     show_error(format!("Error: {:?}", e));
-                }
+=======
+pub(crate) fn run(app_dir: PathBuf, launch: bool, launch_arguments: Vec<OsString>) -> Result<()> {
+    let mut worker = None;
+    show_dialog(|hwnd| {
+        let handle = hwnd.0 as isize;
+        let result = thread::Builder::new().spawn(move || {
+            let hwnd = HWND(handle as _);
+            let _close = DropGuard::new(hwnd, |hwnd| unsafe {
+                SendMessageW(hwnd, WM_FINISHED, None, None);
             });
-            unsafe { PostQuitMessage(0) };
-            LRESULT(0)
+            perform_update(&app_dir, launch, &launch_arguments, || {
+                if let Err(error) =
+                    unsafe { PostMessageW(Some(hwnd), WM_JOB_UPDATED, WPARAM(0), LPARAM(0)) }
+                {
+                    log::warn!("Failed to report update progress: {error}");
+>>>>>>> zed/main
+                }
+            })
+        });
+        if result.is_err() {
+            finish_dialog(hwnd);
         }
-        WM_CLOSE => LRESULT(0), // Prevent user occasionally closing the window
-        WM_DESTROY => {
-            unsafe { PostQuitMessage(0) };
-            LRESULT(0)
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        worker = Some(result);
+    })?;
+    let worker = worker.context("Update dialog did not initialize")??;
+    worker
+        .join()
+        .map_err(|_| anyhow::anyhow!("Update worker panicked"))?
+}
+
+fn show_dialog<F: FnOnce(HWND)>(on_init: F) -> Result<()> {
+    let controls = INITCOMMONCONTROLSEX {
+        dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_PROGRESS_CLASS,
+    };
+    unsafe { InitCommonControlsEx(&controls) }.ok()?;
+    let module = unsafe { GetModuleHandleW(None) }?;
+
+    // DialogBoxParamW passes on_init synchronously to WM_INITDIALOG and never retains it.
+    let mut on_init = Some(on_init);
+    let result = unsafe {
+        DialogBoxParamW(
+            Some(module.into()),
+            w!("ZED_UPDATE"),
+            None,
+            Some(dialog_proc::<F>),
+            LPARAM(std::ptr::from_mut(&mut on_init) as isize),
+        )
+    };
+    if result == -1 {
+        return Err(windows::core::Error::from_thread()).context("Creating update dialog");
+    }
+    Ok(())
+}
+
+fn finish_dialog(hwnd: HWND) {
+    if let Err(error) = unsafe { EndDialog(hwnd, 0) } {
+        log::error!("Failed to close update dialog: {error}");
     }
 }
 
-fn with_dialog_data<F, T>(hwnd: HWND, f: F) -> T
-where
-    F: FnOnce(&RefCell<DialogInfo>) -> T,
-{
-    let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut RefCell<DialogInfo> };
-    let data = unsafe { Box::from_raw(raw) };
-    let result = f(data.as_ref());
-    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as _) };
-    result
+unsafe extern "system" fn dialog_proc<F: FnOnce(HWND)>(
+    hwnd: HWND,
+    message: u32,
+    _wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    match message {
+        WM_INITDIALOG => unsafe {
+            if let Ok(icon) = GetModuleHandleW(None)
+                .and_then(|module| LoadIconW(Some(module.into()), PCWSTR(1 as _)))
+            {
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(ICON_BIG as _)),
+                    Some(LPARAM(icon.0 as _)),
+                );
+            }
+            SendDlgItemMessageW(
+                hwnd,
+                PROGRESS_BAR,
+                PBM_SETRANGE32,
+                WPARAM(0),
+                LPARAM(JOBS.len() as _),
+            );
+            SendDlgItemMessageW(hwnd, PROGRESS_BAR, PBM_SETSTEP, WPARAM(1), LPARAM(0));
+            let on_init = &mut *(lparam.0 as *mut Option<F>);
+            if let Some(start) = on_init.take() {
+                start(hwnd);
+            }
+        },
+        WM_JOB_UPDATED => unsafe {
+            SendDlgItemMessageW(hwnd, PROGRESS_BAR, PBM_STEPIT, WPARAM(0), LPARAM(0));
+        },
+        WM_FINISHED => finish_dialog(hwnd),
+        // A file swap cannot be cancelled, including via Escape or Enter.
+        WM_CLOSE | WM_COMMAND => {}
+        _ => return 0,
+    }
+    1
 }
 
-fn get_system_ui_font_name() -> String {
-    unsafe {
-        let mut info: LOGFONTW = std::mem::zeroed();
-        if SystemParametersInfoW(
-            SPI_GETICONTITLELOGFONT,
-            std::mem::size_of::<LOGFONTW>() as u32,
-            Some(&mut info as *mut _ as _),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+pub(crate) fn show_error(mut content: String) {
+    if content.len() > 600 {
+        content.truncate(content.floor_char_boundary(600));
+        content.push_str("...");
+    }
+    let result = unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(content),
+            w!("Error: Zed update failed."),
+            MB_ICONERROR | MB_SYSTEMMODAL,
         )
-        .is_ok()
-        {
-            let font_name = String::from_utf16_lossy(&info.lfFaceName);
-            font_name.trim_matches(char::from(0)).to_owned()
-        } else {
-            "MS Shell Dlg".to_owned()
-        }
+    };
+    if result.0 == 0 {
+        log::error!(
+            "Failed to show update error: {}",
+            windows::core::Error::from_thread()
+        );
     }
 }

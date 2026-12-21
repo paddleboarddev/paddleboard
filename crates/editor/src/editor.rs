@@ -338,7 +338,6 @@ impl ReportEditorEvent {
 }
 
 pub enum ActiveDebugLine {}
-pub enum DebugStackFrameLine {}
 
 pub enum ConflictsOuter {}
 pub enum ConflictsOurs {}
@@ -421,8 +420,6 @@ pub fn init(cx: &mut App) {
     });
     _ = multi_buffer::EXCERPT_CONTEXT_LINES.set(multibuffer_context_lines);
 }
-
-pub struct SearchWithinRange;
 
 trait InvalidationRegion {
     fn ranges(&self) -> &[Range<Anchor>];
@@ -526,7 +523,7 @@ impl EditorMode {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum SoftWrap {
     /// Prefer not to wrap at all.
     ///
@@ -611,18 +608,6 @@ pub fn make_inlay_hints_style(cx: &App) -> HighlightStyle {
 }
 
 type CompletionId = usize;
-
-pub struct ContextMenuOptions {
-    pub min_entries_visible: usize,
-    pub max_entries_visible: usize,
-    pub placement: Option<ContextMenuPlacement>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContextMenuPlacement {
-    Above,
-    Below,
-}
 
 #[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Default)]
 struct EditorActionId(usize);
@@ -989,8 +974,6 @@ pub struct Editor {
     /// usually use the existing available APIs as opposed to directly interacting
     /// with the scroll manager.
     pub scroll_manager: ScrollManager,
-    /// When inline assist editors are linked, they all render cursors because
-    /// typing enters text into each of them, even the ones that aren't focused.
     pub(crate) show_cursor_when_unfocused: bool,
     columnar_selection_state: Option<ColumnarSelectionState>,
     add_selections_state: Option<AddSelectionsState>,
@@ -1057,7 +1040,7 @@ pub struct Editor {
     active_indent_guides_state: ActiveIndentGuidesState,
     nav_history: Option<ItemNavHistory>,
     context_menu: RefCell<Option<CodeContextMenu>>,
-    context_menu_options: Option<ContextMenuOptions>,
+    context_menu_entry_range: RangeInclusive<usize>,
     mouse_context_menu: Option<MouseContextMenu>,
     completion_tasks: Vec<(CompletionId, Task<()>)>,
     inline_blame_popover: Option<InlineBlamePopover>,
@@ -1298,7 +1281,7 @@ pub struct NavigationOverlayLabel {
     pub scale_factor: f32,
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub struct GutterDimensions {
     pub left_padding: Pixels,
     pub right_padding: Pixels,
@@ -2444,7 +2427,7 @@ impl Editor {
             active_indent_guides_state: ActiveIndentGuidesState::default(),
             nav_history: None,
             context_menu: RefCell::new(None),
-            context_menu_options: None,
+            context_menu_entry_range: 3..=12,
             mouse_context_menu: None,
             completion_tasks: Vec::new(),
             inline_blame_popover: None,
@@ -2850,7 +2833,7 @@ impl Editor {
             key_context.add("DebuggerHover");
         }
 
-        // Disable vim contexts when a sub-editor (e.g. rename/inline assistant) is focused.
+        // Disable vim contexts when a sub-editor (e.g. rename) is focused.
         if !self.focus_handle(cx).contains_focused(window, cx)
             || (self.is_focused(window) || self.mouse_menu_is_focused(window, cx))
         {
@@ -4263,8 +4246,17 @@ impl Editor {
         snapshot: &EditorSnapshot,
         cx: &App,
     ) -> HashSet<DisplayRow> {
-        self.runnables
-            .all_runnables()
+        let mut scanned_buffers = HashSet::default();
+        snapshot
+            .buffer_snapshot()
+            .range_to_buffer_ranges(range.start..range.end)
+            .into_iter()
+            .flat_map(|(buffer, buffer_range, _)| {
+                let rows = buffer.offset_to_point(buffer_range.start.0).row
+                    ..=buffer.offset_to_point(buffer_range.end.0).row;
+                self.runnables
+                    .runnables_in_rows(buffer, rows, &mut scanned_buffers)
+            })
             .filter_map(|tasks| {
                 let multibuffer_point = tasks.offset.to_point(&snapshot.buffer_snapshot());
                 if multibuffer_point < range.start || multibuffer_point > range.end {
@@ -4908,8 +4900,8 @@ impl Editor {
             .map(|menu| menu.origin())
     }
 
-    pub fn set_context_menu_options(&mut self, options: ContextMenuOptions) {
-        self.context_menu_options = Some(options);
+    pub fn set_context_menu_entry_range(&mut self, range: RangeInclusive<usize>) {
+        self.context_menu_entry_range = range;
     }
 
     fn current_user_player_color(&self, cx: &mut App) -> PlayerColor {
@@ -8994,17 +8986,6 @@ impl Editor {
         self.buffer.read(cx).read(cx).is_empty()
     }
 
-    pub fn text_option(&self, cx: &App) -> Option<String> {
-        let text = self.text(cx);
-        let text = text.trim();
-
-        if text.is_empty() {
-            return None;
-        }
-
-        Some(text.to_string())
-    }
-
     pub fn set_text(
         &mut self,
         text: impl Into<Arc<str>>,
@@ -9043,7 +9024,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Entity<Self> {
         const MINIMAP_FONT_WEIGHT: gpui::FontWeight = gpui::FontWeight::BLACK;
-        const MINIMAP_FONT_FAMILY: SharedString = SharedString::new_static(".ZedMono");
+        const MINIMAP_FONT_FAMILY: SharedString = SharedString::new_static("Lilex");
 
         let mut minimap = Editor::new_internal(
             EditorMode::Minimap {
@@ -9621,17 +9602,6 @@ impl Editor {
             cx.notify();
         }
         Some(text_highlights)
-    }
-
-    pub fn highlight_gutter<T: 'static>(
-        &mut self,
-        ranges: impl Into<Vec<Range<Anchor>>>,
-        color_fetcher: fn(&App) -> Hsla,
-        cx: &mut Context<Self>,
-    ) {
-        self.gutter_highlights
-            .insert(TypeId::of::<T>(), (color_fetcher, ranges.into()));
-        cx.notify();
     }
 
     pub fn clear_gutter_highlights<T: 'static>(
@@ -11260,18 +11230,19 @@ impl Editor {
         let font_id = window.text_system().resolve_font(&style.text.font());
         let font_size = style.text.font_size.to_pixels(window.rem_size());
         let line_height = style.text.line_height_in_pixels(window.rem_size());
-        let em_width = window.text_system().em_width(font_id, font_size).unwrap();
-        let em_advance = window.text_system().em_advance(font_id, font_size).unwrap();
+        let text_system = window.text_system();
+        let em_advance = text_system
+            .em_advance(font_id, font_size)
+            .unwrap_or_else(|_| text_system.em_layout_width(font_id, font_size));
+        let em_width = text_system
+            .em_width(font_id, font_size)
+            .unwrap_or(em_advance);
 
         CharacterDimensions {
             em_width,
             em_advance,
             line_height,
         }
-    }
-
-    pub fn wait_for_diff_to_load(&self) -> Option<Shared<Task<()>>> {
-        self.load_diff_task.clone()
     }
 
     fn read_metadata_from_db(
@@ -12626,19 +12597,21 @@ impl EditorSnapshot {
         }
     }
 
-    /// Returns the line delta from `base` to `line` in the multibuffer, ignoring wrapped lines.
+    /// Returns the line delta from the caret to a display row, excluding folded buffers.
     ///
-    /// This is positive if `base` is before `line`.
+    /// This is positive if the caret is before the display row.
     fn relative_line_delta(
         &self,
         current_selection_head: DisplayRow,
         first_visible_row: DisplayRow,
         consider_wrapped_lines: bool,
     ) -> i64 {
+        let rows = current_selection_head.min(first_visible_row)
+            ..current_selection_head.max(first_visible_row);
         let current_selection_head = current_selection_head.as_display_point().to_point(self);
         let first_visible_row = first_visible_row.as_display_point().to_point(self);
 
-        if consider_wrapped_lines {
+        let delta = if consider_wrapped_lines {
             let wrap_snapshot = self.wrap_snapshot();
             let base_wrap_row = wrap_snapshot
                 .make_wrap_point(current_selection_head, Bias::Left)
@@ -12658,7 +12631,9 @@ impl EditorSnapshot {
                 .row();
 
             fold_row as i64 - base_fold_row as i64
-        }
+        };
+        let hidden_rows = self.folded_buffer_row_count(rows, consider_wrapped_lines);
+        delta - delta.signum() * i64::from(hidden_rows)
     }
 
     /// Returns the unsigned relative line number to display for each row in `rows`.
@@ -12675,9 +12650,10 @@ impl EditorSnapshot {
             .take(rows.len())
             .enumerate()
             .map(|(index, row_info)| (DisplayRow(rows.start.0 + index as u32), row_info))
-            .filter(|(_row, row_info)| {
+            .filter(|(row, row_info)| {
                 row_info.buffer_row.is_some()
                     || (count_wrapped_lines && row_info.wrapped_buffer_row.is_some())
+                    || (*row == current_selection_head && self.is_folded_buffer_header(*row))
             })
             .peekable();
 

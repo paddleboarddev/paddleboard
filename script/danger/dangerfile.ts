@@ -38,21 +38,11 @@ if (!hasReleaseNotes) {
       "",
       "- N/A",
       "```",
-      "",
-      "If your change touches a `gpui`-related crate, you must also add an entry for the GPUI release notes:",
-      "```",
-      "Release Notes:",
-      "",
-      "- Added/Fixed/Improved ...",
-      "- [GPUI] Added/Fixed/Improved ...",
-      "```",
-      "",
-      'If the change is not user-facing for GPUI users, use "- [GPUI] N/A" for that entry.',
     ].join("\n"),
   );
 } else if (
   entries.some((entry) => {
-    const description = entry.replace(/^-\s*(?:\[GPUI\]\s*)?/i, "").trim();
+    const description = entry.replace(/^-\s*/, "").trim();
     return description === "" || /^(?:N\/A\s+or\s+)?Added\/Fixed\/Improved\s*(?:\.{3}|…)$/i.test(description);
   })
 ) {
@@ -65,6 +55,7 @@ if (!hasReleaseNotes) {
   );
 }
 
+<<<<<<< HEAD
 const GPUI_RELEASE_NOTES_PATTERN = /^- \[GPUI\]/im;
 
 const gpuiCrates = danger.git.fileMatch("crates/gpui*/**");
@@ -130,6 +121,8 @@ if (USER_FACING_NOTE_PATTERN.test(body) && !touchesUnreleased) {
   );
 }
 
+=======
+>>>>>>> zed/main
 const ISSUE_LINK_PATTERN =
   /(?:- )?(?<!(?:Close[sd]?|Fixe[sd]|Resolve[sd]|Implement[sed]|Follow-up of|Part of):?\s+)https:\/\/github\.com\/[\w-]+\/[\w-]+\/issues\/\d+/gi;
 

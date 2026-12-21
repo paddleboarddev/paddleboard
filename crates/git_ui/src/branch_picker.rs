@@ -49,6 +49,7 @@ actions!(
     ]
 );
 
+<<<<<<< HEAD
 pub fn checkout_branch(
     workspace: &mut Workspace,
     _: &paddleboard_actions::git::CheckoutBranch,
@@ -88,6 +89,8 @@ pub fn open(
     })
 }
 
+=======
+>>>>>>> zed/main
 pub fn popover(
     workspace: WeakEntity<Workspace>,
     modal_style: bool,
@@ -1492,7 +1495,7 @@ impl PickerDelegate for BranchListDelegate {
                     .map(|(ix, branch)| StringMatchCandidate::new(ix, branch.name()))
                     .collect::<Vec<StringMatchCandidate>>();
                 let mut matches: Vec<Entry> = fuzzy_nucleo::match_strings_async(
-                    &candidates,
+                    Arc::new(candidates),
                     &query,
                     fuzzy_nucleo::StringMatchOptions {
                         max_results: fuzzy_nucleo::MaxResults::limit::<10_000>(),
