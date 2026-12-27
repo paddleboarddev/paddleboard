@@ -26,7 +26,8 @@ use gpui::AsyncApp;
 pub use language::*;
 use language::{LspAdapterDelegate, LspInstaller, Toolchain};
 use lsp::{LanguageServerBinary, LanguageServerName};
-use node_runtime::{NodeRuntime, VersionStrategy};
+use managed_resources::ManagedResourceStore;
+use node_runtime::VersionStrategy;
 use semver::Version;
 use smol::fs;
 use std::{
@@ -36,7 +37,7 @@ use std::{
 use util::{ResultExt, maybe};
 
 pub struct PhpLspAdapter {
-    node: NodeRuntime,
+    node: gpui::Entity<ManagedResourceStore>,
 }
 
 impl PhpLspAdapter {
@@ -44,7 +45,7 @@ impl PhpLspAdapter {
     const SERVER_PATH: &'static str = "node_modules/intelephense/lib/intelephense.js";
     const SERVER_NAME: LanguageServerName = LanguageServerName::new_static("intelephense");
 
-    pub fn new(node: NodeRuntime) -> Self {
+    pub fn new(node: gpui::Entity<ManagedResourceStore>) -> Self {
         Self { node }
     }
 }
@@ -58,11 +59,13 @@ impl LspInstaller for PhpLspAdapter {
 
     async fn fetch_latest_server_version(
         &self,
-        _: &Arc<dyn LspAdapterDelegate>,
+        delegate: &Arc<dyn LspAdapterDelegate>,
         _: bool,
-        _: &mut AsyncApp,
+        cx: &mut AsyncApp,
     ) -> Result<Version> {
-        self.node.npm_package_latest_version(Self::PACKAGE_NAME).await
+        crate::npm::NpmInstaller::new(&self.node, self, delegate.status_source_id(), cx.clone())
+            .npm_package_latest_version(Self::PACKAGE_NAME)
+            .await
     }
 
     async fn check_if_user_installed(
@@ -88,9 +91,10 @@ impl LspInstaller for PhpLspAdapter {
         &self,
         version: &Version,
         container_dir: &PathBuf,
-        _: &Arc<dyn LspAdapterDelegate>,
-    ) -> impl Send + std::future::Future<Output = Option<LanguageServerBinary>> + use<> {
-        let node = self.node.clone();
+        delegate: &Arc<dyn LspAdapterDelegate>,
+        cx: AsyncApp,
+    ) -> impl std::future::Future<Output = Result<Option<LanguageServerBinary>>> + use<> {
+        let node = crate::npm::NpmInstaller::new(&self.node, self, delegate.status_source_id(), cx);
         let version = version.clone();
         let container_dir = container_dir.clone();
         async move {
@@ -102,15 +106,15 @@ impl LspInstaller for PhpLspAdapter {
                     &container_dir,
                     VersionStrategy::Latest(&version),
                 )
-                .await
+                .await?
             {
-                return None;
+                return Ok(None);
             }
-            Some(LanguageServerBinary {
-                path: node.binary_path().await.ok()?,
+            Ok(Some(LanguageServerBinary {
+                path: node.binary_path().await?,
                 env: None,
                 arguments: intelephense_server_binary_arguments(&server_path),
-            })
+            }))
         }
     }
 
@@ -118,9 +122,10 @@ impl LspInstaller for PhpLspAdapter {
         &self,
         latest_version: Version,
         container_dir: PathBuf,
-        _: &Arc<dyn LspAdapterDelegate>,
-    ) -> impl Send + std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
-        let node = self.node.clone();
+        delegate: &Arc<dyn LspAdapterDelegate>,
+        cx: AsyncApp,
+    ) -> impl std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
+        let node = crate::npm::NpmInstaller::new(&self.node, self, delegate.status_source_id(), cx);
         async move {
             let server_path = container_dir.join(Self::SERVER_PATH);
             node.npm_install_packages(
@@ -139,8 +144,10 @@ impl LspInstaller for PhpLspAdapter {
     async fn cached_server_binary(
         &self,
         container_dir: PathBuf,
-        _: &dyn LspAdapterDelegate,
+        delegate: &dyn LspAdapterDelegate,
+        cx: AsyncApp,
     ) -> Option<LanguageServerBinary> {
+        let node = crate::npm::NpmInstaller::new(&self.node, self, delegate.status_source_id(), cx);
         maybe!(async {
             let server_path = container_dir.join(Self::SERVER_PATH);
             anyhow::ensure!(
@@ -148,7 +155,7 @@ impl LspInstaller for PhpLspAdapter {
                 "missing intelephense binary at {server_path:?}"
             );
             Ok(LanguageServerBinary {
-                path: self.node.binary_path().await?,
+                path: node.binary_path().await?,
                 env: None,
                 arguments: intelephense_server_binary_arguments(&server_path),
             })

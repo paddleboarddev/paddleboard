@@ -143,7 +143,7 @@ impl AgentConfiguration {
     }
 
     fn build_provider_configuration_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let providers = LanguageModelRegistry::read_global(cx).visible_providers();
+        let providers = LanguageModelRegistry::read_global(cx).providers();
         for provider in providers {
             self.add_provider_configuration_view(&provider, window, cx);
         }
@@ -569,7 +569,7 @@ impl AgentConfiguration {
         &mut self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut providers = LanguageModelRegistry::read_global(cx).visible_providers();
+        let mut providers = LanguageModelRegistry::read_global(cx).providers();
         // PaddleBoard: group cloud-hyperscaler providers together (shared with the model picker).
         language_model_selector::paddleboard_order_providers(&mut providers);
 

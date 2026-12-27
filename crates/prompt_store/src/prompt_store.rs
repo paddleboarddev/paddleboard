@@ -1,3 +1,7 @@
+// PaddleBoard: this file and `rules_to_skills_migration.rs` keep the pre-#68013
+// shape. Upstream shrank `PromptStore` to a private, migration-only reader;
+// PaddleBoard still ships the Rules Library, which needs the global store
+// (`init`, `global`, search and writes). Keep ours on upstream merges.
 mod prompts;
 pub mod rules_to_skills_migration;
 

@@ -75,7 +75,8 @@ impl LspInstaller for SwiftLspAdapter {
         _: (),
         _container_dir: PathBuf,
         _delegate: &Arc<dyn LspAdapterDelegate>,
-    ) -> impl Send + std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
+        _: AsyncApp,
+    ) -> impl std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
         async move { bail!("{}", Self::MISSING_TOOLCHAIN_NOTIFICATION) }
     }
 
@@ -83,6 +84,7 @@ impl LspInstaller for SwiftLspAdapter {
         &self,
         _container_dir: PathBuf,
         _: &dyn LspAdapterDelegate,
+        _: AsyncApp,
     ) -> Option<LanguageServerBinary> {
         None
     }

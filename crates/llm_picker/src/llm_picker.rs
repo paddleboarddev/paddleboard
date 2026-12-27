@@ -155,7 +155,7 @@ impl Render for LlmPicker {
         let (provider_rows, default_provider_id) = {
             let registry = LanguageModelRegistry::read_global(cx);
             let rows = registry
-                .visible_providers()
+                .providers()
                 .into_iter()
                 .filter(|p| p.id() != PADDLEBOARD_CLOUD_PROVIDER_ID)
                 .map(|p| {

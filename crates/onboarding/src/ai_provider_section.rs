@@ -83,7 +83,7 @@ impl AiProviderSection {
     /// The non-cloud, non-llama providers a user can configure with a key.
     fn byo_providers(cx: &App) -> Vec<LanguageModelProviderId> {
         LanguageModelRegistry::read_global(cx)
-            .visible_providers()
+            .providers()
             .iter()
             .map(|provider| provider.id())
             .filter(|id| {

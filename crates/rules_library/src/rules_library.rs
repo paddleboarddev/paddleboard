@@ -178,7 +178,7 @@ pub fn open_rules_library(
                     kind: gpui::WindowKind::Floating,
                     ..Default::default()
                 },
-                |window, cx| {
+                move |window, cx| {
                     cx.new(|cx| {
                         RulesLibrary::new(
                             store,
@@ -192,6 +192,7 @@ pub fn open_rules_library(
                 },
             )
         })
+        .await
     })
 }
 

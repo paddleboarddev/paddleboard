@@ -99,7 +99,8 @@ impl LspInstaller for KotlinLspAdapter {
         version: GitHubLspBinaryVersion,
         container_dir: PathBuf,
         delegate: &Arc<dyn LspAdapterDelegate>,
-    ) -> impl Send + std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
+        _: AsyncApp,
+    ) -> impl std::future::Future<Output = Result<LanguageServerBinary>> + use<> {
         let delegate = delegate.clone();
         async move {
         let GitHubLspBinaryVersion {
@@ -192,6 +193,7 @@ impl LspInstaller for KotlinLspAdapter {
         &self,
         container_dir: PathBuf,
         _: &dyn LspAdapterDelegate,
+        _: AsyncApp,
     ) -> Option<LanguageServerBinary> {
         maybe!(async {
             let mut latest_dir = None;
