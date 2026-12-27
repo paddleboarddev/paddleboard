@@ -10,6 +10,7 @@
 #   /samples/demo                      pinned on purpose (see above)
 #   /crates/eval_cli/zed_eval          upstream Zed's eval tooling
 #   /script/update_top_ranking_issues  upstream Zed's issue-triage bot
+#   /script/danger                     upstream Zed's PR bot (its workflow was removed)
 #
 # The two Zed tooling paths were listed here in the first version of this file,
 # which mirrored auto-discovery exactly. That faithfully preserved tracking for
@@ -29,7 +30,6 @@ updates:
     directories:
       - "/PERSONAMD"
       - "/crates/json_schema_store/src/schemas"
-      - "/script/danger"
     schedule:
       interval: weekly
 
