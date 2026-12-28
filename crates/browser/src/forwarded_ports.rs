@@ -58,10 +58,7 @@ impl ForwardedPorts {
     pub fn stop(cx: &mut App, host_port: u16) {
         let removed = {
             let registry = cx.default_global::<ForwardedPorts>();
-            let idx = registry
-                .ports
-                .iter()
-                .position(|p| p.host_port == host_port);
+            let idx = registry.ports.iter().position(|p| p.host_port == host_port);
             idx.map(|i| registry.ports.remove(i))
         };
 

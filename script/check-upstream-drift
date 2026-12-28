@@ -67,7 +67,6 @@ CORE_CRATES=(
     buffer_diff
     client
     editor
-    gpui
     language
     language_core
     lsp

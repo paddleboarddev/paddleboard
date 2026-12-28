@@ -1,4 +1,5 @@
 pub mod forwarded_ports;
+mod webview;
 
 pub use forwarded_ports::{ForwardedPort, ForwardedPorts};
 
@@ -14,6 +15,7 @@ use std::time::Duration;
 use theme::ActiveTheme;
 use ui::{ButtonSize, ButtonStyle, IconButton, IconSize, Tooltip, prelude::*};
 use util::{ResultExt, command::new_command};
+use webview::Webview;
 use workspace::{
     Workspace,
     dock::{DockPosition, Panel, PanelEvent, PanelHandle},
@@ -36,7 +38,7 @@ pub struct Browser {
     url: String,
     address_bar: Entity<Editor>,
     position: DockPosition,
-    webview_initialized: bool,
+    webview: WebviewState,
     zoomed: bool,
     weak_self: WeakEntity<Self>,
     _subscriptions: Vec<gpui::Subscription>,
@@ -67,7 +69,7 @@ impl Browser {
             url: DEFAULT_URL.to_string(),
             address_bar,
             position: DockPosition::Left,
-            webview_initialized: false,
+            webview: WebviewState::NotCreated,
             zoomed: false,
             weak_self: cx.weak_entity(),
             _subscriptions: subscriptions,
@@ -99,8 +101,8 @@ impl Browser {
         self.address_bar.update(cx, |editor, cx| {
             editor.set_text(url.clone(), window, cx);
         });
-        if self.webview_initialized {
-            window.navigate_webview(&url);
+        if let WebviewState::Created(webview) = &self.webview {
+            webview.navigate(&url);
         }
         cx.notify();
     }
@@ -110,8 +112,8 @@ impl Browser {
         self.address_bar.update(cx, |editor, cx| {
             editor.set_text(url, window, cx);
         });
-        if self.webview_initialized {
-            window.navigate_webview(url);
+        if let WebviewState::Created(webview) = &self.webview {
+            webview.navigate(url);
         }
         cx.notify();
     }
@@ -165,7 +167,10 @@ impl Panel for Browser {
 
     fn hide_button_setting(&self, _: &App) -> Option<workspace::HideStatusItem> {
         Some(workspace::HideStatusItem::new(|settings| {
-            settings.paddleboard_ui.get_or_insert_default().browser_button = Some(false);
+            settings
+                .paddleboard_ui
+                .get_or_insert_default()
+                .browser_button = Some(false);
         }))
     }
 
@@ -181,15 +186,14 @@ impl Panel for Browser {
         10
     }
 
-    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut Context<Self>) {
         if active {
-            if self.webview_initialized {
-                window.show_webview();
+            if let WebviewState::Created(webview) = &self.webview {
+                webview.show();
             }
-        } else if self.webview_initialized {
+        } else {
             // Destroy rather than hide: WKWebView's setHidden has proven unreliable across hide/show cycles.
-            window.remove_webview();
-            self.webview_initialized = false;
+            self.webview = WebviewState::NotCreated;
         }
         cx.notify();
     }
@@ -255,21 +259,17 @@ impl Render for Browser {
                     .py(DynamicSpacing::Base06.rems(cx))
                     .border_b_1()
                     .border_color(colors.border_variant)
-                    .child(
-                        h_flex()
-                            .min_h_8()
-                            .items_center()
-                            .gap_0p5()
-                            .children(BOOKMARKS.iter().enumerate().map(|(index, (title, url))| {
-                                let url = url.to_string();
-                                Button::new(index, *title)
-                                    .style(ButtonStyle::Subtle)
-                                    .size(ButtonSize::Compact)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.navigate_to(&url, window, cx);
-                                    }))
-                            })),
-                    )
+                    .child(h_flex().min_h_8().items_center().gap_0p5().children(
+                        BOOKMARKS.iter().enumerate().map(|(index, (title, url))| {
+                            let url = url.to_string();
+                            Button::new(index, *title)
+                                .style(ButtonStyle::Subtle)
+                                .size(ButtonSize::Compact)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.navigate_to(&url, window, cx);
+                                }))
+                        }),
+                    ))
                     .when_some(
                         ForwardedPorts::try_global(cx)
                             .filter(|p| !p.ports().is_empty())
@@ -288,13 +288,18 @@ impl Render for Browser {
                                         h_flex()
                                             .gap_0p5()
                                             .child(
-                                                Button::new(("forwarded-port", host_port as usize), label)
-                                                    .style(ButtonStyle::Subtle)
-                                                    .size(ButtonSize::Compact)
-                                                    .tooltip(Tooltip::text(url.clone()))
-                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                Button::new(
+                                                    ("forwarded-port", host_port as usize),
+                                                    label,
+                                                )
+                                                .style(ButtonStyle::Subtle)
+                                                .size(ButtonSize::Compact)
+                                                .tooltip(Tooltip::text(url.clone()))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
                                                         this.navigate_to(&url, window, cx);
-                                                    })),
+                                                    },
+                                                )),
                                             )
                                             .child(
                                                 IconButton::new(
@@ -317,6 +322,14 @@ impl Render for Browser {
                 url: self.url.clone(),
             })
     }
+}
+
+/// `Unavailable` stops a failed attach being retried, and logged, on every
+/// frame; hiding the panel resets it so reopening tries again.
+enum WebviewState {
+    NotCreated,
+    Created(Webview),
+    Unavailable,
 }
 
 struct BrowserElement {
@@ -358,21 +371,25 @@ impl Element for BrowserElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let initialized = self
-            .browser
-            .read_with(cx, |browser, _| browser.webview_initialized)
-            .unwrap_or(true);
-        if initialized {
-            window.show_webview();
-            window.update_webview(bounds);
-        } else {
-            window.add_webview(&self.url, bounds);
-            self.browser
-                .update(cx, |browser, _| {
-                    browser.webview_initialized = true;
-                })
-                .ok();
-        }
+        let url = &self.url;
+        self.browser
+            .update(cx, |browser, _| match &browser.webview {
+                WebviewState::Created(webview) => {
+                    webview.show();
+                    webview.set_bounds(bounds);
+                }
+                WebviewState::NotCreated => {
+                    browser.webview = match Webview::new(window, url) {
+                        Some(webview) => {
+                            webview.set_bounds(bounds);
+                            WebviewState::Created(webview)
+                        }
+                        None => WebviewState::Unavailable,
+                    };
+                }
+                WebviewState::Unavailable => {}
+            })
+            .ok();
     }
 
     fn paint(
@@ -403,18 +420,14 @@ fn normalize_url(input: &str) -> String {
 pub fn init(cx: &mut App) {
     forwarded_ports::init(cx);
     cx.observe_new(
-        |workspace: &mut Workspace,
-         _window: Option<&mut Window>,
-         _cx: &mut Context<Workspace>| {
+        |workspace: &mut Workspace, _window: Option<&mut Window>, _cx: &mut Context<Workspace>| {
             workspace.register_action(|workspace, _: &ToggleFocus, window, cx| {
                 let browser_is_active_and_focused = workspace
                     .panel::<Browser>(cx)
                     .map(|browser| {
                         let position = browser.read(cx).position;
                         let dock_open = workspace.is_dock_at_position_open(position, cx);
-                        let focused = browser
-                            .panel_focus_handle(cx)
-                            .contains_focused(window, cx);
+                        let focused = browser.panel_focus_handle(cx).contains_focused(window, cx);
                         dock_open && focused
                     })
                     .unwrap_or(false);
@@ -430,14 +443,12 @@ pub fn init(cx: &mut App) {
                     browser.update(cx, |browser, cx| browser.toggle_zoom(window, cx));
                 }
             });
-            workspace.register_action(
-                |_workspace, _: &workspace::OpenUnsloth, window, cx| {
-                    cx.spawn_in(window, async move |workspace_handle, mut cx| {
-                        start_unsloth(workspace_handle, &mut cx).await
-                    })
-                    .detach_and_log_err(cx);
-                },
-            );
+            workspace.register_action(|_workspace, _: &workspace::OpenUnsloth, window, cx| {
+                cx.spawn_in(window, async move |workspace_handle, mut cx| {
+                    start_unsloth(workspace_handle, &mut cx).await
+                })
+                .detach_and_log_err(cx);
+            });
         },
     )
     .detach();
@@ -494,9 +505,7 @@ async fn poll_for_jupyter_url(
     container_id: &str,
 ) -> Option<String> {
     for _ in 0..60u32 {
-        cx.background_executor()
-            .timer(Duration::from_secs(1))
-            .await;
+        cx.background_executor().timer(Duration::from_secs(1)).await;
 
         let container_id = container_id.to_string();
         let logs = cx

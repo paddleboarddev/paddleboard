@@ -5,35 +5,29 @@ mod agent_panel;
 mod agent_registry_ui;
 mod mcp_servers_ui;
 // PaddleBoard: status-bar context-window gauge for the active agent thread.
-mod usage_status_item;
-pub mod orchestration_panel;
 mod branch_names;
-mod thread_history;
-mod thread_history_view;
-mod buffer_codegen;
 mod completion_provider;
 mod config_options;
-mod context;
 mod context_server_configuration;
 pub(crate) mod conversation_view;
 mod diagnostics;
 pub mod draft_prompt_store;
 mod entry_view_state;
 mod external_source_prompt;
-mod inline_assistant;
-mod inline_prompt_editor;
 mod mention_set;
 mod message_editor;
 mod mode_selector;
 mod model_search;
 mod model_selector;
 mod model_selector_popover;
+pub mod orchestration_panel;
+mod thread_history;
+mod thread_history_view;
+mod usage_status_item;
 // PaddleBoard: persona picker for native-agent threads.
 mod paddleboard_persona_picker;
 mod profile_selector;
 mod system_notifications;
-mod terminal_codegen;
-mod terminal_inline_assistant;
 pub mod terminal_thread_metadata_store;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -57,8 +51,8 @@ use editor::{Editor, scroll::Autoscroll};
 use feature_flags::FeatureFlagAppExt as _;
 use fs::Fs;
 use gpui::{
-    Action, App, Context, Entity, ImageSource, ReadGlobal as _, Resource, SharedString, SharedUri,
-    TaskExt, Window, actions,
+    Action, App, AppContext as _, Context, Entity, ImageSource, ReadGlobal as _, Resource,
+    SharedString, SharedUri, TaskExt, Window, actions,
 };
 use language::{
     LanguageRegistry,
@@ -66,7 +60,7 @@ use language::{
 };
 use language_model::{LanguageModelId, LanguageModelProviderId, LanguageModelRegistry};
 use project::{AgentId, DisableAiSettings, Project, ProjectPath};
-use prompt_store::{self, PromptBuilder, rules_to_skills_migration};
+use prompt_store::{self, rules_to_skills_migration};
 use rope::Point;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -87,11 +81,10 @@ pub use crate::agent_panel::{
 use crate::agent_registry_ui::AgentRegistryPage;
 // PaddleBoard: orchestration panel, MCP status/servers UI, and the status-bar usage gauge.
 pub use crate::mcp_servers_ui::{McpServersView, McpStatusItem};
-pub use crate::orchestration_panel::OrchestrationPanel;
-pub use crate::usage_status_item::UsageStatusItem;
-pub use crate::inline_assistant::InlineAssistant;
 pub use crate::message_editor::MessageEditorEvent;
+pub use crate::orchestration_panel::OrchestrationPanel;
 pub use crate::thread_metadata_store::ThreadId;
+pub use crate::usage_status_item::UsageStatusItem;
 pub use agent_diff::{AgentDiffPane, AgentDiffToolbar};
 pub use conversation_view::open_markdown_in_workspace;
 pub use conversation_view::{ConversationView, StateChange};
@@ -99,14 +92,14 @@ pub use external_source_prompt::ExternalSourcePrompt;
 pub(crate) use mode_selector::ModeSelector;
 pub(crate) use model_selector::ModelSelector;
 pub(crate) use model_selector_popover::ModelSelectorPopover;
+pub use paddleboard_actions::agent::CycleFavoriteModels;
+pub use paddleboard_actions::{CreateWorktree, NewWorktreeBranchTarget, SwitchWorktree};
 pub(crate) use thread_history::ThreadHistory;
 pub(crate) use thread_history_view::*;
 pub use thread_import::{
     AcpThreadImportOnboarding, CrossChannelImportOnboarding, ThreadImportModal,
     channels_with_threads, import_threads_from_other_channels,
 };
-pub use paddleboard_actions::agent::CycleFavoriteModels;
-pub use paddleboard_actions::{CreateWorktree, NewWorktreeBranchTarget, SwitchWorktree};
 
 pub(crate) fn resolve_agent_image(
     dest_url: &str,
@@ -330,10 +323,6 @@ actions!(
         RenameSelectedThread,
         /// Starts a chat conversation with follow-up enabled.
         ChatWithFollow,
-        /// Cycles to the next inline assist suggestion.
-        CycleNextInlineAssist,
-        /// Cycles to the previous inline assist suggestion.
-        CyclePreviousInlineAssist,
         /// Opens the active thread as a markdown file.
         OpenActiveThreadAsMarkdown,
         /// Opens the agent diff view to review changes.
@@ -608,7 +597,9 @@ impl Agent {
         thread_store: Entity<agent::ThreadStore>,
     ) -> Rc<dyn agent_servers::AgentServer> {
         match self {
-            Self::Gemini => Rc::new(agent_servers::CustomAgentServer::new(AgentId::new("gemini"))),
+            Self::Gemini => Rc::new(agent_servers::CustomAgentServer::new(AgentId::new(
+                "gemini",
+            ))),
             Self::NativeAgent => Rc::new(agent::NativeAgentServer::new(fs, thread_store)),
             Self::Custom { id: name } => {
                 Rc::new(agent_servers::CustomAgentServer::new(name.clone()))
@@ -629,12 +620,20 @@ pub enum AgentInitialContent {
         blocks: Vec<acp_v2::ContentBlock>,
         auto_submit: bool,
     },
-    FromExternalSource(ExternalSourcePrompt),
+    FromExternalSource {
+        blocks: Vec<acp_v2::ContentBlock>,
+        needs_review: bool,
+    },
 }
 
 impl From<ExternalSourcePrompt> for AgentInitialContent {
     fn from(prompt: ExternalSourcePrompt) -> Self {
-        Self::FromExternalSource(prompt)
+        Self::FromExternalSource {
+            blocks: vec![acp_v2::ContentBlock::Text(acp_v2::TextContent::new(
+                prompt.into_string(),
+            ))],
+            needs_review: true,
+        }
     }
 }
 
@@ -673,14 +672,16 @@ pub(crate) fn humanize_token_count(count: u64) -> String {
                 format!("{}.{}M", millions, hundred_thousands)
             }
         }
-        10_000_000.. => format!("{}M", (count + 500_000) / 1_000_000),
+        10_000_000.. => {
+            let millions = count / 1_000_000 + u64::from(count % 1_000_000 >= 500_000);
+            format!("{millions}M")
+        }
     }
 }
 
 /// Initializes the `agent` crate.
 pub fn init(
     fs: Arc<dyn Fs>,
-    prompt_builder: Arc<PromptBuilder>,
     language_registry: Arc<LanguageRegistry>,
     is_new_install: bool,
     is_eval: bool,
@@ -721,8 +722,6 @@ pub fn init(
     thread_metadata_store::init(cx);
     terminal_thread_metadata_store::init(cx);
 
-    inline_assistant::init(fs.clone(), prompt_builder.clone(), cx);
-    terminal_inline_assistant::init(fs.clone(), prompt_builder, cx);
     cx.observe_new(|workspace: &mut Workspace, _window, _cx| {
         workspace.register_action(
             move |workspace: &mut Workspace,
@@ -742,7 +741,7 @@ pub fn init(
                     });
                     workspace.activate_item(&existing, true, true, window, cx);
                 } else {
-                    let registry_page = AgentRegistryPage::new(workspace, window, cx);
+                    let registry_page = cx.new(|cx| AgentRegistryPage::new(window, cx));
                     workspace.add_item_to_active_pane(
                         Box::new(registry_page),
                         None,
@@ -916,7 +915,8 @@ fn update_command_palette_filter(cx: &mut App) {
             TypeId::of::<ToggleEditPrediction>(),
         ];
 
-        let open_rules_library_action = [TypeId::of::<paddleboard_actions::assistant::OpenRulesLibrary>()];
+        let open_rules_library_action =
+            [TypeId::of::<paddleboard_actions::assistant::OpenRulesLibrary>()];
         let manage_skills_action = [TypeId::of::<paddleboard_actions::assistant::ManageSkills>()];
         let skill_creator_actions = [
             TypeId::of::<paddleboard_actions::assistant::OpenSkillCreator>(),
@@ -932,7 +932,9 @@ fn update_command_palette_filter(cx: &mut App) {
             filter.hide_namespace("edit_prediction");
 
             filter.hide_action_types(&edit_prediction_actions);
-            filter.hide_action_types(&[TypeId::of::<paddleboard_actions::OpenZedPredictOnboarding>()]);
+            filter.hide_action_types(&[
+                TypeId::of::<paddleboard_actions::OpenZedPredictOnboarding>(),
+            ]);
         } else {
             if agent_enabled {
                 filter.show_namespace("agent");
@@ -945,7 +947,7 @@ fn update_command_palette_filter(cx: &mut App) {
             }
 
             match edit_prediction_provider {
-                EditPredictionProvider::None => {
+                EditPredictionProvider::None | EditPredictionProvider::RetiredMercury => {
                     filter.hide_namespace("edit_prediction");
                     filter.hide_namespace("copilot");
                     filter.hide_action_types(&edit_prediction_actions);
@@ -958,8 +960,7 @@ fn update_command_palette_filter(cx: &mut App) {
                 EditPredictionProvider::Zed
                 | EditPredictionProvider::Codestral
                 | EditPredictionProvider::Ollama
-                | EditPredictionProvider::OpenAiCompatibleApi
-                | EditPredictionProvider::Mercury => {
+                | EditPredictionProvider::OpenAiCompatibleApi => {
                     filter.show_namespace("edit_prediction");
                     filter.hide_namespace("copilot");
                     filter.show_action_types(edit_prediction_actions.iter());
@@ -967,7 +968,9 @@ fn update_command_palette_filter(cx: &mut App) {
             }
 
             filter.show_namespace("zed_predict_onboarding");
-            filter.show_action_types(&[TypeId::of::<paddleboard_actions::OpenZedPredictOnboarding>()]);
+            filter.show_action_types(&[
+                TypeId::of::<paddleboard_actions::OpenZedPredictOnboarding>(),
+            ]);
 
             filter.show_namespace("multi_workspace");
         }
@@ -1029,10 +1032,6 @@ fn update_active_language_model_from_settings(cx: &mut App) {
         .is_none();
 
     let default = settings.default_model.as_ref().map(to_selected_model);
-    let inline_assistant = settings
-        .inline_assistant_model
-        .as_ref()
-        .map(to_selected_model);
     let commit_message = settings
         .commit_message_model
         .as_ref()
@@ -1042,19 +1041,12 @@ fn update_active_language_model_from_settings(cx: &mut App) {
         .as_ref()
         .map(to_selected_model);
     let compaction = settings.compaction_model.as_ref().map(to_selected_model);
-    let inline_alternatives = settings
-        .inline_alternatives
-        .iter()
-        .map(to_selected_model)
-        .collect::<Vec<_>>();
 
     LanguageModelRegistry::global(cx).update(cx, |registry, cx| {
         registry.select_default_model(default.as_ref(), cx);
-        registry.select_inline_assistant_model(inline_assistant.as_ref(), cx);
         registry.select_commit_message_model(commit_message.as_ref(), cx);
         registry.select_thread_summary_model(thread_summary.as_ref(), cx);
         registry.select_compaction_model(compaction.as_ref(), cx);
-        registry.select_inline_alternative_models(inline_alternatives, cx);
         registry.set_should_use_fallback(should_use_fallback);
     });
 }
@@ -1143,7 +1135,6 @@ mod tests {
             assert!(registry.default_fast_model(cx).is_none());
             assert!(registry.commit_message_model(cx).is_none());
             assert!(registry.thread_summary_model(cx).is_none());
-            assert!(registry.inline_assistant_model().is_none());
             assert_eq!(
                 AgentSettings::get_global(cx)
                     .default_model
@@ -1224,14 +1215,11 @@ mod tests {
             max_content_width: Some(px(850.)),
             default_model: None,
             subagent_model: None,
-            inline_assistant_model: None,
-            inline_assistant_use_streaming_tools: false,
             commit_message_model: None,
             commit_message_include_project_rules: true,
             commit_message_instructions: None,
             thread_summary_model: None,
             compaction_model: None,
-            inline_alternatives: vec![],
             favorite_models: vec![],
             default_profile: AgentProfileId::default(),
             profiles: Default::default(),

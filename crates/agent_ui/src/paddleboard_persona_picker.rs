@@ -156,30 +156,42 @@ impl Render for PersonaPicker {
                             return menu;
                         };
                         let active = thread.read(cx).persona().map(|p| p.name.clone());
-                        menu = menu.toggleable_entry("No Persona", active.is_none(), ui::IconPosition::End, None, {
-                            let thread = thread.clone();
-                            move |_window, cx| {
-                                thread.update(cx, |thread, cx| thread.set_persona(None, cx));
-                            }
-                        });
+                        menu = menu.toggleable_entry(
+                            "No Persona",
+                            active.is_none(),
+                            ui::IconPosition::End,
+                            None,
+                            {
+                                let thread = thread.clone();
+                                move |_window, cx| {
+                                    thread.update(cx, |thread, cx| thread.set_persona(None, cx));
+                                }
+                            },
+                        );
                         for persona in personas.clone() {
                             let is_active = active.as_deref() == Some(persona.name.as_str());
                             let label = format!("{} — {}", persona.name, persona.source.label());
-                            menu = menu.toggleable_entry(label, is_active, ui::IconPosition::End, None, {
-                                let thread = thread.clone();
-                                let personas = personas.clone();
-                                move |_window, cx| {
-                                    thread.update(cx, |thread, cx| {
-                                        thread.set_persona(
-                                            Some(ThreadPersona {
-                                                name: persona.name.clone().into(),
-                                                overlay: build_overlay(&persona, &personas),
-                                            }),
-                                            cx,
-                                        );
-                                    });
-                                }
-                            });
+                            menu = menu.toggleable_entry(
+                                label,
+                                is_active,
+                                ui::IconPosition::End,
+                                None,
+                                {
+                                    let thread = thread.clone();
+                                    let personas = personas.clone();
+                                    move |_window, cx| {
+                                        thread.update(cx, |thread, cx| {
+                                            thread.set_persona(
+                                                Some(ThreadPersona {
+                                                    name: persona.name.clone().into(),
+                                                    overlay: build_overlay(&persona, &personas),
+                                                }),
+                                                cx,
+                                            );
+                                        });
+                                    }
+                                },
+                            );
                         }
                         menu
                     }))

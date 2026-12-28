@@ -23,8 +23,7 @@ const TRAFFIC_LIGHT_TRAILING_GAP: f32 = 8.;
 /// top of the tab bar's back and forward arrows. The constant stays as the
 /// fallback for when there is nothing to measure.
 pub fn traffic_light_padding(window: &Window) -> Pixels {
-    window
-        .traffic_light_trailing_edge()
+    paddleboard_traffic_lights::trailing_edge(window)
         .map(|trailing_edge| trailing_edge + px(TRAFFIC_LIGHT_TRAILING_GAP))
         .unwrap_or(px(TRAFFIC_LIGHT_PADDING))
 }

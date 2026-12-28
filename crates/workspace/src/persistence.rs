@@ -3154,10 +3154,13 @@ mod tests {
         );
     }
 
+    #[ctor::ctor(unsafe)]
+    fn init_logger() {
+        zlog::init_test();
+    }
+
     #[gpui::test]
     async fn test_breakpoints() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_breakpoints").await;
         let id = db.next_id().await.unwrap();
 
@@ -3347,8 +3350,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_remove_last_breakpoint() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_remove_last_breakpoint").await;
         let id = db.next_id().await.unwrap();
 
@@ -3446,8 +3447,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_next_id_stability() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_next_id_stability").await;
 
         db.write(|conn| {
@@ -3765,8 +3764,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_native_window_state_round_trip() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_native_window_state_round_trip").await;
         let id = db.next_id().await.unwrap();
         let paths = &["/tmp/native-window-state"];
@@ -3838,8 +3835,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_workspace_id_stability() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_workspace_id_stability").await;
 
         db.write(|conn| {
@@ -3945,8 +3940,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_full_workspace_serialization() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_full_workspace_serialization").await;
 
         //  -----------------
@@ -4164,8 +4157,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_workspace_assignment() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_basic_functionality").await;
 
         let workspace_1 = SerializedWorkspace {
@@ -4271,8 +4262,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_session_workspaces() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_serializing_workspaces_session_id").await;
 
         let workspace_1 = SerializedWorkspace {
@@ -5264,8 +5253,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_simple_split() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("simple_split").await;
 
         //  -----------------
@@ -5319,8 +5306,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_cleanup_panes() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_cleanup_panes").await;
 
         let center_pane = group(
@@ -5395,8 +5380,6 @@ mod tests {
 
     #[gpui::test]
     async fn test_empty_workspace_window_bounds() {
-        zlog::init_test();
-
         let db = WorkspaceDb::open_test_db("test_empty_workspace_window_bounds").await;
         let id = db.next_id().await.unwrap();
 

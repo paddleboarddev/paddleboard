@@ -20,6 +20,7 @@ use gpui::{
 
 use language::{Buffer, Capability, OffsetRangeExt, Point};
 use multi_buffer::PathKey;
+use paddleboard_actions::assistant::ToggleFocus;
 use project::{Project, ProjectItem, ProjectPath};
 use settings::{Settings, SettingsStore};
 use std::{
@@ -36,7 +37,6 @@ use workspace::{
     item::{ItemEvent, SaveOptions, TabContentParams, TabTooltipContent},
     searchable::SearchableItemHandle,
 };
-use paddleboard_actions::assistant::ToggleFocus;
 
 pub struct AgentDiffPane {
     multibuffer: Entity<MultiBuffer>,

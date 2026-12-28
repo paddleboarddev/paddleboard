@@ -886,7 +886,9 @@ impl ThreadMetadataStore {
                 }
                 let state = connection.map_err(|error| {
                     // PaddleBoard: user-visible copy rebranded from Zed.
-                    anyhow::anyhow!("Title saved in PaddleBoard. Could not connect to the agent: {error}")
+                    anyhow::anyhow!(
+                        "Title saved in PaddleBoard. Could not connect to the agent: {error}"
+                    )
                 })?;
                 Ok(state.connection.set_title(&session_id, title.clone(), cx))
             })??;
@@ -904,7 +906,9 @@ impl ThreadMetadataStore {
                 };
                 let stored_title = result.map_err(|error| {
                     // PaddleBoard: user-visible copy rebranded from Zed.
-                    anyhow::anyhow!("Title saved in PaddleBoard. The agent could not save it: {error:#}")
+                    anyhow::anyhow!(
+                        "Title saved in PaddleBoard. The agent could not save it: {error:#}"
+                    )
                 })?;
                 metadata.title = Some(stored_title.clone());
                 if let Some(edit) = store

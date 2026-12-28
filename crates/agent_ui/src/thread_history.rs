@@ -739,7 +739,9 @@ mod tests {
 
         session_list.send_update(SessionListUpdate::SessionInfo {
             session_id: acp::SessionId::new("unknown-session"),
-            update: acp::SessionInfoUpdate::new().title("Should Be Ignored").into(),
+            update: acp::SessionInfoUpdate::new()
+                .title("Should Be Ignored")
+                .into(),
         });
         cx.run_until_parked();
 

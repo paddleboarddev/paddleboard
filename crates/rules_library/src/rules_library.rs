@@ -3,11 +3,9 @@ use collections::HashMap;
 use editor::{CurrentLineHighlight, Editor, EditorElement, EditorStyle, actions::Tab};
 use gpui::{
     App, Bounds, DEFAULT_ADDITIONAL_WINDOW_SIZE, Entity, EventEmitter, Focusable, Subscription,
-    Task, TextStyle, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point,
-    size,
+    Task, TextStyle, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point, size,
 };
 use language::{Buffer, LanguageRegistry, language_settings::SoftWrap};
-use language_model::LanguageModelRegistry;
 use picker::{Picker, PickerDelegate};
 use platform_title_bar::PlatformTitleBar;
 use release_channel::ReleaseChannel;
@@ -18,8 +16,7 @@ use theme_settings::ThemeSettings;
 use ui::{Divider, ListItem, ListItemSpacing, ListSubHeader, Tooltip, prelude::*};
 use ui_input::ErasedEditor;
 use util::ResultExt;
-use workspace::{MultiWorkspace, Workspace, WorkspaceSettings, client_side_decorations};
-use paddleboard_actions::assistant::InlineAssist;
+use workspace::{WorkspaceSettings, client_side_decorations};
 
 use prompt_store::*;
 
@@ -62,12 +59,12 @@ fn search_metadata(
                 })
                 .collect::<Vec<_>>();
             let string_matches = fuzzy::match_strings(
-                &candidates,
+                Arc::new(candidates),
                 &query,
                 false,
                 true,
                 100,
-                &cancellation_flag,
+                cancellation_flag,
                 executor,
             )
             .await;
@@ -93,24 +90,6 @@ pub fn init(cx: &mut App) {
     prompt_store::init(cx);
 }
 
-pub trait InlineAssistDelegate {
-    fn assist(
-        &self,
-        prompt_editor: &Entity<Editor>,
-        initial_prompt: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<RulesLibrary>,
-    );
-
-    /// Returns whether the Agent panel was focused.
-    fn focus_agent_panel(
-        &self,
-        workspace: &mut Workspace,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> bool;
-}
-
 /// This function opens a new rules library window if one doesn't exist already.
 /// If one exists, it brings it to the foreground.
 ///
@@ -119,7 +98,6 @@ pub trait InlineAssistDelegate {
 /// to a rules library.
 pub fn open_rules_library(
     language_registry: Arc<LanguageRegistry>,
-    inline_assist_delegate: Box<dyn InlineAssistDelegate>,
     prompt_to_select: Option<PromptId>,
     cx: &mut App,
 ) -> Task<Result<WindowHandle<RulesLibrary>>> {
@@ -180,14 +158,7 @@ pub fn open_rules_library(
                 },
                 move |window, cx| {
                     cx.new(|cx| {
-                        RulesLibrary::new(
-                            store,
-                            language_registry,
-                            inline_assist_delegate,
-                            prompt_to_select,
-                            window,
-                            cx,
-                        )
+                        RulesLibrary::new(store, language_registry, prompt_to_select, window, cx)
                     })
                 },
             )
@@ -204,7 +175,6 @@ pub struct RulesLibrary {
     active_rule_id: Option<PromptId>,
     picker: Entity<Picker<RulePickerDelegate>>,
     pending_load: Task<()>,
-    inline_assist_delegate: Box<dyn InlineAssistDelegate>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -476,7 +446,6 @@ impl RulesLibrary {
     fn new(
         store: Entity<PromptStore>,
         language_registry: Arc<LanguageRegistry>,
-        inline_assist_delegate: Box<dyn InlineAssistDelegate>,
         rule_to_select: Option<PromptId>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -516,7 +485,6 @@ impl RulesLibrary {
             rule_editors: HashMap::default(),
             active_rule_id: None,
             pending_load: Task::ready(()),
-            inline_assist_delegate,
             _subscriptions: vec![cx.subscribe_in(&picker, window, Self::handle_picker_event)],
             picker,
         }
@@ -662,56 +630,6 @@ impl RulesLibrary {
     fn focus_picker(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         self.picker
             .update(cx, |picker, cx| picker.focus(window, cx));
-    }
-
-    pub fn inline_assist(
-        &mut self,
-        action: &InlineAssist,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(active_rule_id) = self.active_rule_id else {
-            cx.propagate();
-            return;
-        };
-
-        let rule_editor = &self.rule_editors[&active_rule_id].body_editor;
-        // Upstream turned `LanguageModel` into a plain struct, so the provider
-        // is resolved from the registry rather than carried with the model. The
-        // block ends the registry borrow before `cx` is used mutably below.
-        let provider = {
-            let registry = LanguageModelRegistry::read_global(cx);
-            let Some(model) = registry.inline_assistant_model() else {
-                return;
-            };
-            match registry.provider_for_model(&model) {
-                Ok(provider) => provider,
-                Err(_) => return,
-            }
-        };
-
-        let initial_prompt = action.prompt.clone();
-        if provider.is_authenticated(cx) {
-            self.inline_assist_delegate
-                .assist(rule_editor, initial_prompt, window, cx);
-        } else {
-            for window in cx.windows() {
-                if let Some(multi_workspace) = window.downcast::<MultiWorkspace>() {
-                    let panel = multi_workspace
-                        .update(cx, |multi_workspace, window, cx| {
-                            window.activate_window();
-                            multi_workspace.workspace().update(cx, |workspace, cx| {
-                                self.inline_assist_delegate
-                                    .focus_agent_panel(workspace, window, cx)
-                            })
-                        })
-                        .ok();
-                    if panel == Some(true) {
-                        return;
-                    }
-                }
-            }
-        }
     }
 
     fn move_down_from_title(
@@ -866,20 +784,16 @@ impl RulesLibrary {
                                 .px_2()
                                 .gap_2()
                                 .justify_between()
-                                .child(self.render_active_rule_editor(
-                                    &rule_editor.title_editor,
-                                    cx,
-                                ))
                                 .child(
-                                    h_flex().h_full().flex_shrink_0().when(default, |this| {
-                                        this.child(self.render_default_indicator())
-                                    }),
-                                ),
+                                    self.render_active_rule_editor(&rule_editor.title_editor, cx),
+                                )
+                                .child(h_flex().h_full().flex_shrink_0().when(default, |this| {
+                                    this.child(self.render_default_indicator())
+                                })),
                         )
                         .child(
                             div()
                                 .on_action(cx.listener(Self::focus_picker))
-                                .on_action(cx.listener(Self::inline_assist))
                                 .on_action(cx.listener(Self::move_up_from_body))
                                 .h_full()
                                 .flex_grow(1.)

@@ -11,7 +11,7 @@
 use anyhow::{Context as _, Result, anyhow};
 use buffer_diff::BufferDiff;
 use client::{Client, EditPredictionUsage, UserStore, global_llm_token, zed_urls};
-use cloud_api_client::LlmApiToken;
+use cloud_api_client::{CloudUrlExt as _, LlmApiToken};
 use cloud_api_types::{
     EditPredictionRecentFile, EditPredictionSettledKeptChars,
     MAX_EDIT_PREDICTION_SETTLED_PER_REQUEST, OrganizationId, SettledEditPrediction,
@@ -32,7 +32,6 @@ use cloud_llm_client::{
 };
 use collections::{HashMap, HashSet};
 use copilot::{Copilot, Reinstall};
-use credentials_provider::CredentialsProvider;
 use db::kvp::{Dismissable, KeyValueStore};
 use edit_prediction_context::{RelatedExcerptStore, RelatedExcerptStoreEvent, RelatedFile};
 use edit_prediction_types::EditPredictionRequestTrigger;
@@ -91,11 +90,9 @@ pub mod data_collection;
 pub mod example_spec;
 pub mod fim;
 mod license_detection;
-pub mod mercury;
 pub mod metrics;
 pub mod ollama;
 mod onboarding_modal;
-pub mod open_ai_response;
 mod prediction;
 pub mod sweep_prompt;
 
@@ -112,7 +109,6 @@ use crate::cursor_excerpt::expand_context_syntactically_then_linewise;
 use crate::data_collection::{CapturedPredictionContext, capture_prediction_context};
 use crate::example_spec::RecentFile;
 use crate::license_detection::LicenseDetectionWatcher;
-use crate::mercury::Mercury;
 pub use crate::metrics::{KeptRateResult, compute_kept_rate};
 use crate::onboarding_modal::ZedPredictModal;
 use crate::prediction::EditPredictionResult;
@@ -188,7 +184,6 @@ pub struct EditPredictionStore {
     request_backoff_until: Option<Instant>,
     preferred_experiment: Option<String>,
     available_experiments: Vec<String>,
-    pub mercury: Mercury,
     legacy_data_collection_enabled: bool,
     reject_predictions_tx: mpsc::UnboundedSender<EditPredictionRejectionPayload>,
     settled_predictions_tx: mpsc::UnboundedSender<Instant>,
@@ -196,7 +191,6 @@ pub struct EditPredictionStore {
     rated_predictions: HashSet<EditPredictionId>,
     #[cfg(test)]
     settled_event_callback: Option<Box<dyn Fn(EditPredictionId, String)>>,
-    credentials_provider: Arc<dyn CredentialsProvider>,
 }
 
 pub(crate) struct EditPredictionRejectionPayload {
@@ -209,7 +203,6 @@ pub enum EditPredictionModel {
     Zeta,
     Fim { format: EditPredictionPromptFormat },
     SweepPrompt,
-    Mercury,
 }
 
 pub struct EditPredictionModelInput {
@@ -1050,9 +1043,7 @@ impl EditPredictionStore {
             }
         });
 
-        let credentials_provider = paddleboard_credentials_provider::global(cx);
-
-        let this = Self {
+        Self {
             projects: HashMap::default(),
             client,
             user_store,
@@ -1073,7 +1064,6 @@ impl EditPredictionStore {
             request_backoff_until: None,
             preferred_experiment: None,
             available_experiments: Vec::new(),
-            mercury: Mercury::new(cx),
             legacy_data_collection_enabled,
 
             reject_predictions_tx: reject_tx,
@@ -1082,11 +1072,7 @@ impl EditPredictionStore {
             rateable_predictions: Default::default(),
             #[cfg(test)]
             settled_event_callback: None,
-
-            credentials_provider,
-        };
-
-        this
+        }
     }
 
     fn zeta2_raw_config_from_env() -> Option<Zeta2RawConfig> {
@@ -1171,7 +1157,7 @@ impl EditPredictionStore {
                 .background_spawn(async move {
                     let organization_id =
                         organization_id.ok_or_else(|| anyhow!("No organization selected."))?;
-                    let url = client.http_client().build_zed_llm_url(
+                    let url = client.http_client().build_llm_url(
                         "/edit_prediction_experiments",
                         &[("is_jumps_api", if is_jumps_api { "true" } else { "false" })],
                     )?;
@@ -1213,9 +1199,6 @@ impl EditPredictionStore {
     pub fn icons(&self, cx: &App) -> edit_prediction_types::EditPredictionIconSet {
         use ui::IconName;
         match self.edit_prediction_model {
-            EditPredictionModel::Mercury => {
-                edit_prediction_types::EditPredictionIconSet::new(IconName::Inception)
-            }
             EditPredictionModel::Zeta => {
                 edit_prediction_types::EditPredictionIconSet::new(IconName::ZedPredict)
                     .with_disabled(IconName::ZedPredictDisabled)
@@ -1235,14 +1218,6 @@ impl EditPredictionStore {
                 }
             }
         }
-    }
-
-    pub fn has_mercury_api_token(&self, cx: &App) -> bool {
-        self.mercury.api_token.read(cx).has_key()
-    }
-
-    pub fn mercury_has_payment_required_error(&self) -> bool {
-        self.mercury.has_payment_required_error()
     }
 
     pub fn clear_history(&mut self) {
@@ -1890,13 +1865,6 @@ impl EditPredictionStore {
         }
 
         match self.edit_prediction_model {
-            EditPredictionModel::Mercury => {
-                mercury::edit_prediction_accepted(
-                    current_prediction.prediction.id,
-                    self.client.http_client(),
-                    cx,
-                );
-            }
             EditPredictionModel::Zeta => {
                 let is_cloud = !matches!(
                     all_language_settings(None, cx).edit_predictions.provider,
@@ -1940,7 +1908,7 @@ impl EditPredictionStore {
 
             let url = client
                 .http_client()
-                .build_zed_llm_url("/predict_edits/reject", &[])
+                .build_llm_url("/predict_edits/reject", &[])
                 .unwrap();
 
             let flush_count = batched
@@ -2318,15 +2286,6 @@ impl EditPredictionStore {
                         .log_err();
                 }
             }
-            EditPredictionModel::Mercury => {
-                mercury::edit_prediction_rejected(
-                    prediction_id,
-                    was_shown,
-                    reason,
-                    self.client.http_client(),
-                    cx,
-                );
-            }
             EditPredictionModel::SweepPrompt | EditPredictionModel::Fim { .. } => {}
         }
     }
@@ -2398,7 +2357,7 @@ async fn send_settled_batches(
 ) {
     let Some(url) = client
         .http_client()
-        .build_zed_llm_url("/predict_edits/settled", &[])
+        .build_llm_url("/predict_edits/settled", &[])
         .context("failed to build edit predictions settled url")
         .log_err()
     else {
@@ -2539,10 +2498,10 @@ fn currently_following(project: &Entity<Project>, cx: &App) -> bool {
 fn is_ep_store_provider(provider: EditPredictionProvider) -> bool {
     match provider {
         EditPredictionProvider::Zed
-        | EditPredictionProvider::Mercury
         | EditPredictionProvider::Ollama
         | EditPredictionProvider::OpenAiCompatibleApi => true,
         EditPredictionProvider::None
+        | EditPredictionProvider::RetiredMercury
         | EditPredictionProvider::Copilot
         | EditPredictionProvider::Codestral => false,
     }
@@ -2563,10 +2522,11 @@ impl EditPredictionStore {
     ) {
         let (needs_acceptance_tracking, max_pending_predictions) =
             match all_language_settings(None, cx).edit_predictions.provider {
-                EditPredictionProvider::Zed | EditPredictionProvider::Mercury => (true, 2),
+                EditPredictionProvider::Zed => (true, 2),
                 EditPredictionProvider::Ollama => (false, 1),
                 EditPredictionProvider::OpenAiCompatibleApi => (false, 2),
                 EditPredictionProvider::None
+                | EditPredictionProvider::RetiredMercury
                 | EditPredictionProvider::Copilot
                 | EditPredictionProvider::Codestral => {
                     log::error!("queue_prediction_refresh called with non-store provider");
@@ -2959,10 +2919,6 @@ impl EditPredictionStore {
             }
             EditPredictionModel::Fim { format } => fim::request_prediction(inputs, format, cx),
             EditPredictionModel::SweepPrompt => sweep_prompt::request_prediction(inputs, cx),
-            EditPredictionModel::Mercury => {
-                self.mercury
-                    .request_prediction(inputs, self.credentials_provider.clone(), cx)
-            }
         };
 
         task
@@ -2981,7 +2937,7 @@ impl EditPredictionStore {
         } else {
             client
                 .http_client()
-                .build_zed_llm_url("/predict_edits/raw", &[])?
+                .build_llm_url("/predict_edits/raw", &[])?
         };
 
         Self::send_api_request(
@@ -3064,7 +3020,7 @@ impl EditPredictionStore {
         Req: serde::Serialize,
         Res: serde::de::DeserializeOwned,
     {
-        let url = client.http_client().build_zed_llm_url(path, &[])?;
+        let url = client.http_client().build_llm_url(path, &[])?;
         let request_id = uuid::Uuid::new_v4().to_string();
 
         let json_bytes = serde_json::to_vec(&request)?;

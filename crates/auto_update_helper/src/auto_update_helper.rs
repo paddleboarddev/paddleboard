@@ -1,17 +1,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "windows")]
+mod appx;
+#[cfg(target_os = "windows")]
 mod dialog;
 #[cfg(target_os = "windows")]
 mod updater;
 
 #[cfg(target_os = "windows")]
-fn main() {
-    if let Err(e) = windows_impl::run() {
-        // PaddleBoard: product name in user-visible text.
-        log::error!("Error: PaddleBoard update failed, {:?}", e);
-        windows_impl::show_error(format!("Error: {:?}", e));
+fn main() -> std::process::ExitCode {
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    let action = arguments
+        .peek()
+        .and_then(|arg| arg.to_str())
+        .and_then(appx::Action::parse);
+    if let Err(error) = windows_impl::run(action, arguments) {
+        if let Some(action) = action {
+            log::error!("Failed to {action:?} Explorer extension: {error:#}");
+            eprintln!("Failed to {action:?} Explorer extension: {error:#}");
+        } else {
+            // PaddleBoard: product name in user-visible text.
+            log::error!("PaddleBoard update failed: {error:?}");
+            dialog::show_error(format!("Error: {error:?}"));
+        }
+        return std::process::ExitCode::FAILURE;
     }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -24,22 +38,8 @@ mod windows_impl {
         path::Path,
     };
 
-    use super::dialog::create_dialog_window;
-    use super::updater::perform_update;
-    use anyhow::{Context as _, Result};
-    use windows::{
-        Win32::{
-            Foundation::{HWND, LPARAM, WPARAM},
-            UI::WindowsAndMessaging::{
-                DispatchMessageW, GetMessageW, MB_ICONERROR, MB_SYSTEMMODAL, MSG, MessageBoxW,
-                PostMessageW, WM_USER,
-            },
-        },
-        core::HSTRING,
-    };
-
-    pub(crate) const WM_JOB_UPDATED: u32 = WM_USER + 1;
-    pub(crate) const WM_TERMINATE: u32 = WM_USER + 2;
+    use crate::{appx, dialog};
+    use anyhow::{Context as _, Result, ensure};
 
     #[derive(Debug, PartialEq, Eq)]
     struct Args {
@@ -47,38 +47,35 @@ mod windows_impl {
         launch_arguments: Vec<OsString>,
     }
 
-    pub(crate) fn run() -> Result<()> {
-        let helper_dir = std::env::current_exe()?
-            .parent()
-            .context("No parent directory")?
-            .to_path_buf();
-        init_log(&helper_dir)?;
-        let app_dir = helper_dir
-            .parent()
-            .context("No parent directory")?
-            .to_path_buf();
-
-        log::info!("======= Starting PaddleBoard update =======");
-        let (tx, rx) = std::sync::mpsc::channel();
-        let hwnd = create_dialog_window(rx)?.0 as isize;
-        let args = parse_args(std::env::args_os().skip(1));
-        std::thread::spawn(move || {
-            let result = perform_update(
-                app_dir.as_path(),
-                Some(hwnd),
-                args.launch,
-                &args.launch_arguments,
-            );
-            tx.send(result).ok();
-            unsafe { PostMessageW(Some(HWND(hwnd as _)), WM_TERMINATE, WPARAM(0), LPARAM(0)) }.ok();
-        });
-        unsafe {
-            let mut message = MSG::default();
-            while GetMessageW(&mut message, None, 0, 0).as_bool() {
-                DispatchMessageW(&message);
+    pub(crate) fn run(
+        action: Option<appx::Action>,
+        arguments: impl ExactSizeIterator<Item = OsString>,
+    ) -> Result<()> {
+        let executable = std::env::current_exe()?;
+        let helper_dir = executable.parent().context("No parent directory")?;
+        if let Err(error) = init_log(helper_dir) {
+            if action.is_none() {
+                return Err(error);
             }
+            eprintln!("Could not open the update log for Explorer integration: {error:#}");
         }
-        Ok(())
+        let app_dir = helper_dir.parent().context("No parent directory")?;
+        if let Some(action) = action {
+            ensure!(
+                arguments.len() == 1,
+                "Explorer extension commands take no arguments"
+            );
+            return action.run(app_dir);
+        }
+
+        // Never move the live installation unless Setup has staged its replacement.
+        ensure!(
+            app_dir.join("install/PaddleBoard.exe").is_file(),
+            "No staged PaddleBoard update"
+        );
+        log::info!("======= Starting PaddleBoard update =======");
+        let args = parse_args(arguments);
+        dialog::run(app_dir.to_path_buf(), args.launch, args.launch_arguments)
     }
 
     fn init_log(helper_dir: &Path) -> Result<()> {
@@ -115,22 +112,6 @@ mod windows_impl {
         args
     }
 
-    pub(crate) fn show_error(mut content: String) {
-        if content.len() > 600 {
-            content.truncate(600);
-            content.push_str("...\n");
-        }
-        let _ = unsafe {
-            MessageBoxW(
-                None,
-                &HSTRING::from(content),
-                // PaddleBoard: user-visible copy rebranded from Zed.
-                windows::core::w!("Error: PaddleBoard update failed."),
-                MB_ICONERROR | MB_SYSTEMMODAL,
-            )
-        };
-    }
-
     #[cfg(test)]
     mod tests {
         use std::ffi::OsString;
@@ -160,7 +141,7 @@ mod windows_impl {
         fn test_parse_args_preserves_launch_arguments() {
             let launch_arguments = vec![
                 OsString::from("--user-data-dir"),
-                OsString::from(r"C:\Zed Data"),
+                OsString::from(r"C:\PaddleBoard Data"),
             ];
             assert_eq!(
                 parse_args(launch_arguments.clone()).launch_arguments,

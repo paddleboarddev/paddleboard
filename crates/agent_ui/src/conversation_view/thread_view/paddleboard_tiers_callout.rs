@@ -33,7 +33,10 @@ impl ThreadView {
             .label_size(LabelSize::Small)
             .disabled(!offer.available);
             let button = if offer.available {
-                button.tooltip(Tooltip::text(format!("Switch this thread to {}", offer.model)))
+                button.tooltip(Tooltip::text(format!(
+                    "Switch this thread to {}",
+                    offer.model
+                )))
             } else {
                 button.tooltip(Tooltip::text(format!(
                     "{} is not configured. Add its provider in the model settings.",
@@ -81,9 +84,9 @@ impl ThreadView {
         let Some(thread) = self.as_native_thread(cx) else {
             return;
         };
-        let Some(message) =
-            thread.update(cx, |thread, cx| thread.paddleboard_escalate_to_tier(tier, cx))
-        else {
+        let Some(message) = thread.update(cx, |thread, cx| {
+            thread.paddleboard_escalate_to_tier(tier, cx)
+        }) else {
             log::warn!("model tiers: could not escalate to tier {tier}; its model is unavailable");
             return;
         };

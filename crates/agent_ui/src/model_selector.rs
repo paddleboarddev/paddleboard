@@ -13,11 +13,11 @@ use gpui::{
     TaskExt, WeakEntity,
 };
 use itertools::Itertools;
+use paddleboard_actions::agent::OpenSettings;
 use picker::{Picker, PickerDelegate};
 use settings::SettingsStore;
 use ui::{DocumentationAside, IntoElement, prelude::*};
 use util::ResultExt;
-use paddleboard_actions::agent::OpenSettings;
 
 use crate::model_search;
 use crate::ui::{

@@ -1,0 +1,21 @@
+[package]
+name = "paddleboard_traffic_lights"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license = "GPL-3.0-or-later"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/paddleboard_traffic_lights.rs"
+doctest = false
+
+[dependencies]
+gpui.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { workspace = true, features = ["NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "std"] }
+objc2-foundation.workspace = true
+raw-window-handle.workspace = true

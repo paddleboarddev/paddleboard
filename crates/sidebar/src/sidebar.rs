@@ -26,8 +26,7 @@ use agent_ui::{MessageEditorEvent, StateChange, thread_worktree_archive};
 use chrono::{DateTime, Utc};
 use editor::Editor;
 use feature_flags::{
-    AcpBetaFeatureFlag, AgentThreadWorktreeLabel, AgentThreadWorktreeLabelFlag, FeatureFlag,
-    FeatureFlagAppExt as _,
+    AgentThreadWorktreeLabel, AgentThreadWorktreeLabelFlag, FeatureFlag, FeatureFlagAppExt as _,
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, Decorations, DismissEvent, Entity, EntityId, FocusHandle,
@@ -3781,7 +3780,7 @@ impl Sidebar {
             return;
         };
         let agent = Agent::from(metadata.agent_id.clone());
-        if agent.is_native() || !cx.has_flag::<AcpBetaFeatureFlag>() {
+        if agent.is_native() {
             return;
         }
         let workspace =
@@ -8109,8 +8108,8 @@ fn render_import_onboarding_banner(
         .border_color(cx.theme().colors().border)
         .bg(linear_gradient(
             360.,
-            linear_color_stop(bg.opacity(0.06), 1.),
             linear_color_stop(bg.opacity(0.), 0.),
+            linear_color_stop(bg.opacity(0.06), 1.),
         ))
         .child(
             h_flex()

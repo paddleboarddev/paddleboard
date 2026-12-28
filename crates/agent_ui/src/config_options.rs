@@ -12,6 +12,7 @@ use gpui::{
     Window, prelude::*,
 };
 use menu::SelectParent;
+use paddleboard_actions::agent::ToggleModelSelector;
 use picker::popover_menu::PickerPopoverMenu;
 use picker::{Picker, PickerDelegate};
 use settings::{AgentConfigOptionValue, SettingsStore};
@@ -22,7 +23,6 @@ use ui::{
 use unicode_segmentation::UnicodeSegmentation;
 use util::ResultExt as _;
 use workspace::Workspace;
-use paddleboard_actions::agent::ToggleModelSelector;
 
 use crate::model_search;
 use crate::ui::{

@@ -24,6 +24,11 @@ pub(crate) const GPUI_REPOSITORY: &str = "zed-industries/gpui";
 pub enum GpuiCommand {
     /// Print the publish plan in dependency-first order
     Plan(GpuiArgs),
+    /// Invite missing owners for crates first published by a release
+    InviteOwners {
+        #[arg(long)]
+        plan: PathBuf,
+    },
     /// Apply the manifest edits for one repository in a release plan
     Prepare {
         #[arg(long)]
@@ -55,7 +60,7 @@ pub struct GpuiArgs {
     #[arg(long)]
     update_registry: bool,
     /// Which component of the current crates.io GPUI version to bump
-    #[arg(long, value_enum, default_value = "patch")]
+    #[arg(long, value_enum, default_value = "minor")]
     bump: ReleaseBump,
     /// Explicit release version, overriding `--bump`
     #[arg(long, overrides_with = "bump")]
@@ -86,21 +91,19 @@ struct PublishGpuiArgs {
 
 pub fn run_gpui(command: GpuiCommand) -> Result<()> {
     match command {
+        GpuiCommand::InviteOwners { plan } => {
+            let release: release::Release = serde_json::from_slice(&std::fs::read(plan)?)?;
+            let client = registry_client()?;
+            tokio::runtime::Runtime::new()?
+                .block_on(registry::invite_new_crate_owners(&client, &release))?;
+        }
         GpuiCommand::Plan(args) => {
             let graph = crate_graph::load_workspace_graph(&args.manifest_path)?;
             let dependencies = crate_graph::release_dependencies(&graph)?;
             let forks = forks::discover(&dependencies)?;
-            let plan = publish_plan::build_publish_plan_with_forks(&graph, &forks)?;
+            let plan = publish_plan::build_publish_plan_with_forks(&dependencies, &forks)?;
             validation::validate(&plan, &dependencies)?;
-            let token = std::env::var("CARGO_REGISTRY_TOKEN").context(
-                "CARGO_REGISTRY_TOKEN is required to inspect crates.io trusted publishing",
-            )?;
-            let client = crates_io_client::RealCratesIoClient::new(
-                std::sync::Arc::new(reqwest_client::ReqwestClient::user_agent(
-                    "Zed GPUI releases",
-                )?),
-                crates_io_client::ApiToken::new(token),
-            );
+            let client = registry_client()?;
             let runtime =
                 tokio::runtime::Runtime::new().context("failed to create Tokio runtime")?;
             let (version, checked) = runtime.block_on(async {
@@ -170,6 +173,17 @@ pub fn run_gpui(command: GpuiCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn registry_client() -> Result<crates_io_client::RealCratesIoClient> {
+    let token = std::env::var("CARGO_REGISTRY_TOKEN")
+        .context("CARGO_REGISTRY_TOKEN is required to access crates.io")?;
+    Ok(crates_io_client::RealCratesIoClient::new(
+        std::sync::Arc::new(reqwest_client::ReqwestClient::user_agent(
+            "Zed GPUI releases",
+        )?),
+        crates_io_client::ApiToken::new(token),
+    ))
 }
 
 #[allow(unused, reason = "retained while GPUI releases are reworked")]
@@ -308,7 +322,6 @@ fn update_crate_package_fields(
 
     package.insert("name", toml_edit::value(crate_name));
     package.insert("version", toml_edit::value(new_version));
-    package.insert("publish", toml_edit::value(true));
 
     Ok(doc.to_string())
 }
@@ -576,7 +589,7 @@ mod tests {
             name = "collections"
             version = "0.1.0"
             edition = "2021"
-            publish = false
+            publish.workspace = true
             # some comment about the license
             license = "GPL-3.0-or-later"
 
@@ -591,7 +604,7 @@ mod tests {
             name = "gpui_collections"
             version = "0.2.0"
             edition = "2021"
-            publish = true
+            publish.workspace = true
             # some comment about the license
             license = "GPL-3.0-or-later"
 
