@@ -1804,7 +1804,7 @@ fn is_window_station_visible() -> bool {
     result.is_ok() && flags.dwFlags & WSF_VISIBLE as u32 != 0
 }
 
-const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = w!("PaddleBoard::PlatformWindow");
+const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = w!("Zed::PlatformWindow");
 
 fn register_platform_window_class() {
     let wc = WNDCLASSW {

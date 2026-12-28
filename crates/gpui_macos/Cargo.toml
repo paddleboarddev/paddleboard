@@ -21,8 +21,6 @@ font-kit = ["gpui_apple/font-kit"]
 screen-capture = ["gpui/screen-capture", "dep:objc2-core-media", "dep:objc2-screen-capture-kit"]
 
 [dependencies]
-# PaddleBoard: embedded webview (browser panel) integration.
-wry.workspace = true
 gpui.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

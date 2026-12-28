@@ -2200,7 +2200,7 @@ impl App {
         self.platform.open_url(url);
     }
 
-    /// Registers the given URL scheme (e.g. `zed` for `paddleboard://` urls) to be
+    /// Registers the given URL scheme (e.g. `zed` for `zed://` urls) to be
     /// opened by the current app.
     ///
     /// On some platforms (e.g. macOS) you may be able to register URL schemes
@@ -4355,7 +4355,7 @@ mod test {
     async fn test_restart_arguments_can_be_set_after_launch(cx: &mut TestAppContext) {
         let _application = super::Application(cx.app.clone())
             .with_restart_arguments(vec![OsString::from("--launch-argument")]);
-        let arguments = vec![OsString::from("paddleboard://open-after-restart")];
+        let arguments = vec![OsString::from("zed://open-after-restart")];
         let restart = cx.expect_restart();
 
         cx.update(|cx| {

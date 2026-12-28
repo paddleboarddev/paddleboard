@@ -211,7 +211,7 @@ impl ActivityGuard {
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[inline]
 pub fn guess_compositor() -> &'static str {
-    if std::env::var_os("PADDLEBOARD_HEADLESS").is_some() {
+    if std::env::var_os("ZED_HEADLESS").is_some() {
         return "headless";
     }
     GraphicalEnvironment::detect().guess_compositor()
@@ -1420,13 +1420,6 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn draw(&self, scene: &Scene);
     fn schedule_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
-    // PaddleBoard Webview Integration
-    fn add_webview(&mut self, _url: &str, _bounds: Bounds<Pixels>) {}
-    fn update_webview(&mut self, _bounds: Bounds<Pixels>) {}
-    fn show_webview(&mut self) {}
-    fn hide_webview(&mut self) {}
-    fn remove_webview(&mut self) {}
-    fn navigate_webview(&mut self, _url: &str) {}
     fn is_subpixel_rendering_supported(&self) -> bool;
 
     // macOS specific methods
@@ -1451,13 +1444,6 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     #[cfg(target_os = "macos")]
     fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
-    /// PaddleBoard: the x coordinate, in window points, where the rightmost
-    /// standard window button (zoom) ends. Measured from AppKit rather than
-    /// assumed, because the buttons' size and spacing depend on both the
-    /// running macOS version and the SDK the app was linked against.
-    fn traffic_light_trailing_edge(&self) -> Option<Pixels> {
-        None
-    }
     #[cfg(target_os = "macos")]
     fn set_native_titlebar_visibility(&self, _visible: bool) {}
     fn show_character_palette(&self) {}

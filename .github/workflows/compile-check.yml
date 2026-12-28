@@ -238,6 +238,7 @@ jobs:
       - name: cargo check (macOS-gated crates)
         run: |
           cargo check --all-targets --locked \
+            -p browser \
             -p cli \
             -p client \
             -p crashes \
@@ -247,6 +248,7 @@ jobs:
             -p gpui_macos \
             -p gpui_platform \
             -p paddleboard_sandbox_prereqs \
+            -p paddleboard_traffic_lights \
             -p sandbox \
             -p time_format \
             -p util

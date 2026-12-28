@@ -663,7 +663,6 @@ struct MacWindowState {
     background_executor: BackgroundExecutor,
     native_window: *mut AnyObject,
     native_view: NonNull<AnyObject>,
-    webview: Option<wry::WebView>,
     blurred_view: Option<*mut AnyObject>,
     background_appearance: WindowBackgroundAppearance,
     cursor_style: CursorStyle,
@@ -782,15 +781,6 @@ impl MacWindowState {
                 buttons.zoom.updateTrackingAreas();
             }
         }
-    }
-
-    // PaddleBoard: see `PlatformWindow::traffic_light_trailing_edge`. Converting
-    // to window coordinates makes this independent of how AppKit nests the
-    // buttons inside the titlebar container.
-    fn traffic_light_trailing_edge(&self) -> Option<Pixels> {
-        let zoom = self.native_window().standardWindowButton(NSWindowButton::ZoomButton)?;
-        let frame = zoom.convertRect_toView(zoom.bounds(), None);
-        Some(Pixels::from(frame.origin.x + frame.size.width))
     }
 
     fn update_native_titlebar_visibility(&self) {
@@ -1190,7 +1180,6 @@ impl MacWindow {
                     background_executor,
                     native_window,
                     native_view: native_view_ptr,
-                    webview: None,
                     blurred_view: None,
                     background_appearance: WindowBackgroundAppearance::Opaque,
                     cursor_style: CursorStyle::Arrow,
@@ -1771,10 +1760,6 @@ impl PlatformWindow for MacWindow {
         state.move_traffic_light();
     }
 
-    fn traffic_light_trailing_edge(&self) -> Option<Pixels> {
-        self.0.lock().traffic_light_trailing_edge()
-    }
-
     fn scale_factor(&self) -> f32 {
         self.0.as_ref().lock().scale_factor()
     }
@@ -2014,111 +1999,6 @@ impl PlatformWindow for MacWindow {
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         self.0.as_ref().lock().background_appearance
-    }
-
-    // PaddleBoard Webview Integration
-    fn add_webview(&mut self, url: &str, _bounds: Bounds<Pixels>) {
-        // Extract the native_view pointer and whether a webview already exists before
-        // releasing the lock, since window_handle() also needs to acquire it.
-        let (already_has_webview, native_view) = {
-            let state = self.0.lock();
-            (state.webview.is_some(), state.native_view)
-        };
-
-        if already_has_webview {
-            return;
-        }
-
-        let raw_handle = raw_window_handle::AppKitWindowHandle::new(native_view.cast());
-        let window_handle = unsafe {
-            raw_window_handle::WindowHandle::borrow_raw(
-                raw_window_handle::RawWindowHandle::AppKit(raw_handle),
-            )
-        };
-
-        // Start with zero rect; update_webview will set the real bounds during prepaint.
-        let rect = wry::Rect {
-            position: wry::dpi::Position::Logical(wry::dpi::LogicalPosition::new(0.0, 0.0)),
-            size: wry::dpi::Size::Logical(wry::dpi::LogicalSize::new(0.0, 0.0)),
-        };
-
-        let builder = wry::WebViewBuilder::new()
-            .with_url(url)
-            .with_bounds(rect);
-        // wry 0.35 removed `new_as_child`: the parent window moved from the
-        // constructor to the terminal call (see #220).
-        //
-        // PaddleBoard: log the failure. This used to drop the error silently, which
-        // is the worst place in the file for that — every sibling method here logs,
-        // and a webview that fails to attach otherwise presents as an empty panel
-        // with nothing anywhere to say why.
-        match builder.build_as_child(&window_handle) {
-            Ok(webview) => self.0.lock().webview = Some(webview),
-            Err(error) => log::error!("Failed to attach webview for {url}: {error}"),
-        }
-    }
-
-    fn update_webview(&mut self, bounds: Bounds<Pixels>) {
-        let mut state = self.0.lock();
-        if let Some(webview) = &mut state.webview {
-            // wry's set_bounds internally flips Y (top-left → NSView bottom-left), so pass
-            // GPUI's top-left coordinates directly and let wry do the conversion.
-            //
-            // PaddleBoard: re-verified against wry 0.57 on the 0.40 -> 0.57 bump (#220),
-            // because 0.51 "fixed handling of flipped coordinates when adding a WebView as
-            // a child" and this is behaviour, not signature. wry's `window_position` now
-            // branches on the PARENT view's `isFlipped`: it passes (x, y) straight through
-            // when flipped, and converts `frame.height - y - height` when not. GPUI's
-            // macOS view never overrides `isFlipped`, so it keeps NSView's default of
-            // false and wry takes the converting branch — identical to 0.40. Passing
-            // top-left stays correct. If GPUI ever makes its view flipped, this call
-            // starts double-counting and the webview jumps; that is the thing to re-check.
-            let rect = wry::Rect {
-                position: wry::dpi::Position::Logical(wry::dpi::LogicalPosition::new(
-                    f64::from(bounds.origin.x),
-                    f64::from(bounds.origin.y),
-                )),
-                size: wry::dpi::Size::Logical(wry::dpi::LogicalSize::new(
-                    f64::from(bounds.size.width),
-                    f64::from(bounds.size.height),
-                )),
-            };
-            let _ = webview.set_bounds(rect);
-        }
-    }
-
-    fn show_webview(&mut self) {
-        let state = self.0.lock();
-        if let Some(webview) = &state.webview {
-            if let Err(error) = webview.set_visible(true) {
-                log::error!("Failed to show webview: {error}");
-            }
-        }
-    }
-
-    fn hide_webview(&mut self) {
-        let state = self.0.lock();
-        if let Some(webview) = &state.webview {
-            if let Err(error) = webview.set_visible(false) {
-                log::error!("Failed to hide webview: {error}");
-            }
-        }
-    }
-
-    fn remove_webview(&mut self) {
-        // Dropping the wry::WebView calls removeFromSuperview, fully detaching
-        // the underlying WKWebView from the window's view hierarchy.
-        let mut state = self.0.lock();
-        state.webview = None;
-    }
-
-    fn navigate_webview(&mut self, url: &str) {
-        let state = self.0.lock();
-        if let Some(webview) = &state.webview {
-            if let Err(error) = webview.load_url(url) {
-                log::error!("Failed to navigate webview to {url}: {error}");
-            }
-        }
     }
 
     fn is_subpixel_rendering_supported(&self) -> bool {

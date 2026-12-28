@@ -2298,6 +2298,7 @@ dependencies = [
  "urlencoding",
  "util",
  "workspace",
+ "wry",
 ]
 
 [[package]]
@@ -7499,7 +7500,6 @@ dependencies = [
  "smallvec",
  "strum 0.28.0",
  "uuid",
- "wry",
 ]
 
 [[package]]
@@ -13395,6 +13395,16 @@ dependencies = [
  "pretty_assertions",
  "settings",
  "util",
+]
+
+[[package]]
+name = "paddleboard_traffic_lights"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -20133,6 +20143,7 @@ dependencies = [
  "itertools 0.14.0",
  "log",
  "menu",
+ "paddleboard_traffic_lights",
  "schemars 1.0.4",
  "serde",
  "settings",

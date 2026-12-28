@@ -22,6 +22,8 @@ icons.workspace = true
 itertools.workspace = true
 log.workspace = true
 menu.workspace = true
+# PaddleBoard: measures the macOS traffic lights for `traffic_light_padding`.
+paddleboard_traffic_lights.workspace = true
 schemars.workspace = true
 serde.workspace = true
 smallvec.workspace = true

@@ -283,6 +283,7 @@ members = [
     "crates/paddleboard_llama_manager",
     "crates/paddleboard_manifest",
     "crates/paddleboard_rag",
+    "crates/paddleboard_traffic_lights",
     "crates/paddleboard_ui",
     "crates/paddleboard_canvas",
     "crates/paddleboard_update_status",
@@ -321,8 +322,8 @@ edition = "2024"
 [workspace.dependencies]
 browser = { path = "crates/browser" }
 # PaddleBoard: PaddleBoard-only dependency (upstream Zed has no wry line), used by
-# gpui_macos for the browser panel's child WKWebView. Bumped 0.40 -> 0.57 in #220;
-# see crates/gpui_macos/src/window.rs for the child-attachment and bounds semantics.
+# the browser panel for its child WKWebView. Bumped 0.40 -> 0.57 in #220; see
+# crates/browser/src/webview.rs for the child-attachment and bounds semantics.
 wry = "0.57.0"
 
 #
@@ -596,6 +597,7 @@ paddleboard_usage = { path = "crates/paddleboard_usage" }
 paddleboard_llama_manager = { path = "crates/paddleboard_llama_manager" }
 paddleboard_manifest = { path = "crates/paddleboard_manifest" }
 paddleboard_rag = { path = "crates/paddleboard_rag" }
+paddleboard_traffic_lights = { path = "crates/paddleboard_traffic_lights" }
 paddleboard_ui = { path = "crates/paddleboard_ui" }
 paddleboard_canvas = { path = "crates/paddleboard_canvas" }
 paddleboard_update_status = { path = "crates/paddleboard_update_status" }
