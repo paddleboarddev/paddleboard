@@ -129,7 +129,7 @@ body:
       placeholder: |
         - Provider: (Anthropic API key, OpenAI, Google, Vertex, Copilot, an openai_compatible endpoint, managed local models, …)
         - Model: (Claude Sonnet 4.5, gemma-3n-e4b, gpt-5, …)
-        - Where: (agent panel, inline assistant, terminal assistant, a subagent, Scion)
+        - Where: (agent panel, edit prediction, git commit message generation, a subagent, Scion)
         - Persona in use, MCP servers connected, sandbox on or off:
     validations:
       required: false

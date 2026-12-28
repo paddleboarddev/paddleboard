@@ -96,7 +96,10 @@ pub enum EditPredictionProvider {
     Codestral,
     Ollama,
     OpenAiCompatibleApi,
-    Mercury,
+    // Keep saved Mercury profiles disconnected until their owner chooses another provider.
+    #[schemars(skip)]
+    #[serde(rename = "mercury")]
+    RetiredMercury,
 }
 
 impl<'de> Deserialize<'de> for EditPredictionProvider {
@@ -131,7 +134,7 @@ impl<'de> Deserialize<'de> for EditPredictionProvider {
             Content::Codestral => EditPredictionProvider::Codestral,
             Content::Ollama => EditPredictionProvider::Ollama,
             Content::OpenAiCompatibleApi => EditPredictionProvider::OpenAiCompatibleApi,
-            Content::Mercury => EditPredictionProvider::Mercury,
+            Content::Mercury => EditPredictionProvider::RetiredMercury,
         })
     }
 }
@@ -141,8 +144,8 @@ impl EditPredictionProvider {
         match self {
             EditPredictionProvider::Zed => Some("PaddleBoard AI"),
             EditPredictionProvider::Copilot => Some("GitHub Copilot"),
-            EditPredictionProvider::Codestral => Some("Codestral"),
-            EditPredictionProvider::Mercury => Some("Mercury"),
+            EditPredictionProvider::Codestral => Some("Codestral (custom endpoint)"),
+            EditPredictionProvider::RetiredMercury => Some("Mercury (retired)"),
             EditPredictionProvider::None => None,
             EditPredictionProvider::Ollama => Some("Ollama"),
             EditPredictionProvider::OpenAiCompatibleApi => Some("OpenAI-Compatible API"),
@@ -196,8 +199,6 @@ pub struct EditPredictionSettingsContent {
     pub open_ai_compatible_api: Option<CustomEditPredictionProviderSettingsContent>,
     /// Settings specific to Zed's Edit Predictions provider.
     pub zed: Option<ZedEditPredictionSettingsContent>,
-    /// Settings specific to the Mercury Edit Predictions provider.
-    pub mercury: Option<MercuryEditPredictionSettingsContent>,
     /// Controls whether Zed may collect training data when using Zed's Edit Predictions.
     /// Data is only ever captured for files in projects that are detected as open source.
     ///
@@ -307,9 +308,9 @@ pub struct CodestralSettingsContent {
     ///
     /// Default: 150
     pub max_tokens: Option<u32>,
-    /// Api URL to use for completions.
+    /// Base URL of a server implementing the Codestral fill-in-the-middle API.
     ///
-    /// Default: "https://codestral.mistral.ai"
+    /// Default: none
     pub api_url: Option<String>,
     /// The debounce delay in milliseconds before automatically requesting a prediction
     /// after typing stops. Set to 0 to request predictions immediately.
@@ -322,17 +323,6 @@ pub struct CodestralSettingsContent {
 #[with_fallible_options]
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, MergeFrom, PartialEq)]
 pub struct ZedEditPredictionSettingsContent {
-    /// The debounce delay in milliseconds before automatically requesting a prediction
-    /// after typing stops. Set to 0 to request predictions immediately.
-    ///
-    /// Default: 0
-    pub prediction_debounce: Option<DelayMs>,
-}
-
-/// Settings specific to the Mercury Edit Predictions provider.
-#[with_fallible_options]
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, MergeFrom, PartialEq)]
-pub struct MercuryEditPredictionSettingsContent {
     /// The debounce delay in milliseconds before automatically requesting a prediction
     /// after typing stops. Set to 0 to request predictions immediately.
     ///

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use agent_client_protocol::v2::schema as acp;
 use acp_thread::ThreadStatus;
+use agent_client_protocol::v2::schema as acp;
 use gpui::{
     Action, App, AppContext as _, AsyncWindowContext, Context, DismissEvent, Entity, EventEmitter,
     FocusHandle, Focusable, IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render,
@@ -64,9 +64,7 @@ impl OrchestrationPanel {
         let focus_handle = cx.focus_handle();
 
         // PaddleBoard: resolve ScionStore from Global if available
-        let scion_store = cx
-            .try_global::<ScionStoreGlobal>()
-            .map(|g| g.0.clone());
+        let scion_store = cx.try_global::<ScionStoreGlobal>().map(|g| g.0.clone());
 
         let mut panel = Self {
             focus_handle,
@@ -227,14 +225,7 @@ impl OrchestrationPanel {
                 .collect();
 
             for root in roots {
-                self.render_thread_node(
-                    &root,
-                    &view_map,
-                    &conv_view_entity,
-                    0,
-                    &mut elements,
-                    cx,
-                );
+                self.render_thread_node(&root, &view_map, &conv_view_entity, 0, &mut elements, cx);
             }
         }
 
@@ -397,7 +388,10 @@ impl Panel for OrchestrationPanel {
 
     fn hide_button_setting(&self, _: &App) -> Option<workspace::HideStatusItem> {
         Some(workspace::HideStatusItem::new(|settings| {
-            settings.paddleboard_ui.get_or_insert_default().orchestration_button = Some(false);
+            settings
+                .paddleboard_ui
+                .get_or_insert_default()
+                .orchestration_button = Some(false);
         }))
     }
 
@@ -675,15 +669,18 @@ impl OrchestrationPanel {
             .cursor_pointer()
             .hover(|style| style.bg(cx.theme().colors().element_hover))
             .tooltip(Tooltip::text("Right-click for actions"))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                this.deploy_scion_context_menu(
-                    event.position,
-                    agent_name.clone(),
-                    is_running,
-                    window,
-                    cx,
-                );
-            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.deploy_scion_context_menu(
+                        event.position,
+                        agent_name.clone(),
+                        is_running,
+                        window,
+                        cx,
+                    );
+                }),
+            )
             .child(
                 Icon::new(IconName::Terminal)
                     .size(IconSize::XSmall)
@@ -735,57 +732,30 @@ impl OrchestrationPanel {
         let workspace_for_stop = workspace;
 
         let context_menu = ContextMenu::build(window, cx, move |menu, _window, _cx| {
-            menu.entry(
-                "View Logs",
-                None,
-                move |window, cx| {
-                    if let (Some(store), Some(workspace)) =
-                        (store_for_logs.as_ref(), workspace_for_logs.upgrade())
-                    {
-                        let cli = store.read(cx).cli.clone();
-                        Self::open_agent_logs(
-                            name_for_logs.clone(),
-                            cli,
-                            workspace,
-                            window,
-                            cx,
-                        );
-                    }
-                },
-            )
-            .entry(
-                "Sync Changes",
-                None,
-                move |_window, cx| {
-                    if let (Some(store), Some(workspace)) =
-                        (store_for_sync.as_ref(), workspace_for_sync.upgrade())
-                    {
-                        Self::sync_from_agent(
-                            name_for_sync.clone(),
-                            store.clone(),
-                            workspace,
-                            cx,
-                        );
-                    }
-                },
-            )
+            menu.entry("View Logs", None, move |window, cx| {
+                if let (Some(store), Some(workspace)) =
+                    (store_for_logs.as_ref(), workspace_for_logs.upgrade())
+                {
+                    let cli = store.read(cx).cli.clone();
+                    Self::open_agent_logs(name_for_logs.clone(), cli, workspace, window, cx);
+                }
+            })
+            .entry("Sync Changes", None, move |_window, cx| {
+                if let (Some(store), Some(workspace)) =
+                    (store_for_sync.as_ref(), workspace_for_sync.upgrade())
+                {
+                    Self::sync_from_agent(name_for_sync.clone(), store.clone(), workspace, cx);
+                }
+            })
             .when(is_running, |menu| {
-                menu.separator().entry(
-                    "Stop Agent",
-                    None,
-                    move |_window, cx| {
+                menu.separator()
+                    .entry("Stop Agent", None, move |_window, cx| {
                         if let (Some(store), Some(workspace)) =
                             (store_for_stop.as_ref(), workspace_for_stop.upgrade())
                         {
-                            Self::stop_agent(
-                                name_for_stop.clone(),
-                                store.clone(),
-                                workspace,
-                                cx,
-                            );
+                            Self::stop_agent(name_for_stop.clone(), store.clone(), workspace, cx);
                         }
-                    },
-                )
+                    })
             })
         });
 
@@ -869,9 +839,8 @@ impl OrchestrationPanel {
             });
 
             let opened = cx.update_window(window_handle, |_view, window, cx| {
-                let multibuffer = cx.new(|cx| {
-                    MultiBuffer::singleton(buffer.clone(), cx).with_title(tab_title)
-                });
+                let multibuffer =
+                    cx.new(|cx| MultiBuffer::singleton(buffer.clone(), cx).with_title(tab_title));
                 let editor_entity = cx.new(|cx| {
                     let mut editor_view =
                         editor::Editor::for_multibuffer(multibuffer, None, window, cx);
@@ -918,26 +887,24 @@ impl OrchestrationPanel {
         let task = store.update(cx, |store, cx| store.sync_from(name.clone(), cx));
 
         let store_for_refresh = store.clone();
-        cx.spawn(async move |cx| {
-            match task.await {
-                Ok(_output) => {
-                    store_for_refresh.update(cx, |store, cx| store.refresh(cx));
-                    workspace.update(cx, |workspace, cx| {
-                        workspace.show_toast(
-                            Toast::new(
-                                NotificationId::unique::<ScionStore>(),
-                                format!("Synced changes from {name}"),
-                            )
-                            .autohide(),
-                            cx,
-                        );
-                    });
-                }
-                Err(err) => {
-                    workspace.update(cx, |workspace, cx| {
-                        workspace.show_error(err, cx);
-                    });
-                }
+        cx.spawn(async move |cx| match task.await {
+            Ok(_output) => {
+                store_for_refresh.update(cx, |store, cx| store.refresh(cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.show_toast(
+                        Toast::new(
+                            NotificationId::unique::<ScionStore>(),
+                            format!("Synced changes from {name}"),
+                        )
+                        .autohide(),
+                        cx,
+                    );
+                });
+            }
+            Err(err) => {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.show_error(err, cx);
+                });
             }
         })
         .detach();
@@ -952,16 +919,14 @@ impl OrchestrationPanel {
         let task = store.update(cx, |store, cx| store.stop_agent(name, cx));
 
         let store_for_refresh = store.clone();
-        cx.spawn(async move |cx| {
-            match task.await {
-                Ok(()) => {
-                    store_for_refresh.update(cx, |store, cx| store.refresh(cx));
-                }
-                Err(err) => {
-                    workspace.update(cx, |workspace, cx| {
-                        workspace.show_error(err, cx);
-                    });
-                }
+        cx.spawn(async move |cx| match task.await {
+            Ok(()) => {
+                store_for_refresh.update(cx, |store, cx| store.refresh(cx));
+            }
+            Err(err) => {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.show_error(err, cx);
+                });
             }
         })
         .detach();
@@ -999,21 +964,15 @@ impl Render for OrchestrationPanel {
                     .when_some(scion_section, |el, section| el.child(section)),
             )
             .children(self.scion_context_menu.as_ref().map(|(menu, position, _)| {
-                gpui::deferred(
-                    gpui::anchored()
-                        .position(*position)
-                        .child(menu.clone()),
-                )
-                .with_priority(1)
+                gpui::deferred(gpui::anchored().position(*position).child(menu.clone()))
+                    .with_priority(1)
             }))
     }
 }
 
 pub fn init(cx: &mut App) {
     cx.observe_new(
-        |workspace: &mut Workspace,
-         _window: Option<&mut Window>,
-         _cx: &mut Context<Workspace>| {
+        |workspace: &mut Workspace, _window: Option<&mut Window>, _cx: &mut Context<Workspace>| {
             workspace.register_action(|workspace, _: &ToggleFocus, window, cx| {
                 workspace.toggle_panel_focus::<OrchestrationPanel>(window, cx);
             });
@@ -1058,9 +1017,7 @@ impl TreeNodeState {
     fn label_color(self) -> Color {
         match self {
             Self::Idle => Color::Muted,
-            Self::WaitingForConfirmation | Self::RunningTools | Self::Generating => {
-                Color::Default
-            }
+            Self::WaitingForConfirmation | Self::RunningTools | Self::Generating => Color::Default,
         }
     }
 

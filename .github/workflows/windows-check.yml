@@ -9,7 +9,8 @@ name: Windows check
 # `cargo check -p paddleboard` compiles the app and everything it pulls in on
 # Windows: `paddleboard_actions` (the only other PaddleBoard-owned crate with
 # Windows-gated code, checked 2026-11-04), `platform_title_bar` (the Windows
-# title bar since #113) and `gpui_windows`. A new `paddleboard_*` crate with
+# title bar since #113) and GPUI's Windows backend, which is a git dependency
+# since zed#68052, so a GPUI bump arrives as a `Cargo.lock` change. A new `paddleboard_*` crate with
 # Windows-gated code is covered as long as the app depends on it; add its path
 # below so changing it triggers this check. Find them with:
 #   grep -rlE 'target_os = "windows"|cfg\(windows\)' crates/paddleboard*/src
@@ -27,7 +28,6 @@ on:
       - "crates/paddleboard/**"
       - "crates/paddleboard_actions/**"
       - "crates/platform_title_bar/**"
-      - "crates/gpui_windows/**"
       # A dependency bump can break Windows-only code paths in any crate.
       - "Cargo.lock"
       - "rust-toolchain.toml"

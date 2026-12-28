@@ -31,6 +31,7 @@ use language_model::{
 };
 use language_models::AllLanguageModelSettings;
 use notifications::status_toast::StatusToast;
+use paddleboard_actions::{ExtensionCategoryFilter, OpenBrowser};
 use project::{
     agent_server_store::{AgentId, AgentServerStore, ExternalAgentSource},
     context_server_store::{ContextServerConfiguration, ContextServerStatus, ContextServerStore},
@@ -44,7 +45,6 @@ use ui::{
 use ui_input::InputField;
 use util::ResultExt as _;
 use workspace::{Workspace, create_and_open_local_file};
-use paddleboard_actions::{ExtensionCategoryFilter, OpenBrowser};
 
 pub(crate) use configure_context_server_modal::ConfigureContextServerModal;
 pub(crate) use configure_context_server_tools_modal::ConfigureContextServerToolsModal;
@@ -250,7 +250,10 @@ impl Render for ApiKeyProviderView {
 
         if config.has_key {
             let label = if config.is_from_env_var {
-                format!("API key set in {} environment variable", config.env_var_name)
+                format!(
+                    "API key set in {} environment variable",
+                    config.env_var_name
+                )
             } else {
                 "API key configured".to_string()
             };
@@ -653,7 +656,7 @@ impl AgentConfiguration {
                 .blend(cx.theme().colors().text_accent.opacity(0.2));
 
             let (plan_name, label_color, bg_color) = match plan {
-                Plan::ZedFree | Plan::DeltaTrial | Plan::DeltaPayAsYouGo => {
+                Plan::ZedFree | Plan::ZedTrial | Plan::ZedPayAsYouGo => {
                     ("Free", Color::Default, free_chip_bg)
                 }
                 Plan::ZedProTrial => ("Pro Trial", Color::Accent, pro_chip_bg),
@@ -1218,7 +1221,8 @@ impl AgentConfiguration {
                     Some(ContextMenu::build(window, cx, |menu, _window, _cx| {
                         menu.entry("Install from Registry", None, {
                             |window, cx| {
-                                window.dispatch_action(Box::new(paddleboard_actions::AcpRegistry), cx)
+                                window
+                                    .dispatch_action(Box::new(paddleboard_actions::AcpRegistry), cx)
                             }
                         })
                         .entry("Add Custom Agent", None, {
@@ -1323,7 +1327,7 @@ impl AgentConfiguration {
         };
 
         let source_kind = match source {
-            ExternalAgentSource::Registry => AiSettingItemSource::Registry,
+            ExternalAgentSource::Registry => AiSettingItemSource::AcpRegistry,
             ExternalAgentSource::Custom => AiSettingItemSource::Custom,
         };
 

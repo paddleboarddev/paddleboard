@@ -2,7 +2,6 @@
     clippy::disallowed_methods,
     reason = "build helper used only from build scripts"
 )]
-#![cfg(target_os = "windows")]
 
 use std::process::Command;
 
@@ -39,30 +38,47 @@ fn product_version() -> String {
     format!("{pkg_version}+{metadata}")
 }
 
-// PaddleBoard: the main crate's directory was renamed in this fork. This path is
-// only ever evaluated on Windows, which no CI job compiled until 2026-10-05, so
-// the rename miss sat for months unseen (check-zed-isms matched the absolute
-// form of the old path, not the relative one used here; it matches both now).
-const ICON_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../paddleboard/resources/windows");
-const MANIFEST_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/resources/manifest.xml");
+pub enum Target {
+    Zed,
+    Cli,
+    AutoUpdateHelper,
+}
 
-pub fn compile(manifest: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let channel = option_env!("RELEASE_CHANNEL").unwrap_or("dev");
+pub fn compile(target: Target) -> Result<(), Box<dyn std::error::Error>> {
+    let channel = std::env::var("RELEASE_CHANNEL").unwrap_or_default();
     // PaddleBoard: app rename — Windows resource product names
-    let (icon_filename, product_name) = match channel {
+    let (icon_filename, product_name) = match channel.as_str() {
         "stable" => ("app-icon.ico", "PaddleBoard"),
         "preview" => ("app-icon-preview.ico", "PaddleBoard Preview"),
         "nightly" => ("app-icon-nightly.ico", "PaddleBoard Nightly"),
         _ => ("app-icon-dev.ico", "PaddleBoard Dev"),
     };
-    let icon = std::path::PathBuf::from(ICON_DIR).join(icon_filename);
-    let icon_escaped = icon.to_string_lossy().replace('\\', "\\\\");
-
-    let manifest_line = if manifest {
-        let escaped = MANIFEST_PATH.replace('\\', "\\\\");
-        format!("1 24 \"{escaped}\"")
-    } else {
-        String::new()
+    // Keep checkout paths out of the generated .rc and its preprocessed copy.
+    // Both rc.exe and llvm-rc search the directory containing the resources.
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    let stage = |path: &str, name: &str| -> std::io::Result<()> {
+        println!("cargo:rerun-if-changed={path}");
+        std::fs::copy(path, out_dir.join(name))?;
+        Ok(())
+    };
+    stage(
+        // PaddleBoard: the main crate's directory was renamed in this fork.
+        &format!("../paddleboard/resources/windows/{icon_filename}"),
+        icon_filename,
+    )?;
+    let extra_resource = match target {
+        Target::Zed | Target::Cli => String::new(),
+        Target::AutoUpdateHelper => {
+            stage(
+                "../windows_resources/resources/manifest.xml",
+                "manifest.xml",
+            )?;
+            concat!(
+                "1 24 \"manifest.xml\"\n",
+                include_str!("../resources/update_dialog.rc")
+            )
+            .into()
+        }
     };
 
     let pkg_version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
@@ -79,15 +95,10 @@ pub fn compile(manifest: bool) -> Result<(), Box<dyn std::error::Error>> {
         version_parts.next().unwrap_or(0),
     );
 
-    // The resource paths can contain non-ASCII characters (e.g. when the
-    // repository lives under a path with such characters). Rust Strings are
-    // encoded using UTF-8, but rc.exe decodes the .rc file using the ANSI code
-    // page by default, which mangles those paths and makes it fail to find the
-    // referenced files, so specify UTF-8 decoding.
     let rc_content = format!(
         r#"#pragma code_page(65001)
-1 ICON "{icon_escaped}"
-{manifest_line}
+1 ICON "{icon_filename}"
+{extra_resource}
 
 1 VERSIONINFO
 FILEVERSION {file_version}
@@ -120,7 +131,6 @@ END
 "#
     );
 
-    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     // PaddleBoard: renamed for grep-ability; rc.exe does not care.
     let rc_path = out_dir.join("paddleboard_resources.rc");
     std::fs::write(&rc_path, rc_content)?;
@@ -133,10 +143,7 @@ END
         }
     }
 
-    // PaddleBoard: propagate instead of panicking, so a missing icon reads as a
-    // build error with a path in it rather than a backtrace (what the first
-    // Windows probe produced).
-    embed_resource::compile(&rc_path, embed_resource::NONE).manifest_optional()?;
+    embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required()?;
 
     Ok(())
 }

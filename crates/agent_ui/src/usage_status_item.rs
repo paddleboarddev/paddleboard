@@ -70,28 +70,32 @@ impl Render for UsageStatusItem {
             .usage_status
             .then(|| self.active_usage(cx))
             .flatten()
-            .filter(|usage| usage.used_tokens > 0)
-            .map(|usage| {
+            .and_then(|usage| {
+                // Upstream made both counts optional: an agent may report
+                // neither. With no used count there is nothing to gauge.
+                let used_tokens = usage.used_tokens.filter(|used| *used > 0)?;
+                Some((usage, used_tokens))
+            })
+            .map(|(usage, used_tokens)| {
+                let max_tokens = usage.max_tokens.filter(|max| *max > 0);
                 let color = match usage.ratio() {
                     TokenUsageRatio::Normal => Color::Muted,
                     TokenUsageRatio::Warning => Color::Warning,
                     TokenUsageRatio::Exceeded => Color::Error,
                 };
-                let text = if usage.max_tokens > 0 {
-                    format!(
+                let text = match max_tokens {
+                    Some(max_tokens) => format!(
                         "{:.0}%",
-                        usage.used_tokens as f32 / usage.max_tokens as f32 * 100.0
-                    )
-                } else {
-                    crate::humanize_token_count(usage.used_tokens)
+                        used_tokens as f32 / max_tokens as f32 * 100.0
+                    ),
+                    None => crate::humanize_token_count(used_tokens),
                 };
                 let tooltip_text = format!(
                     "Agent context: {} of {} tokens used ({} input, {} output). Local only — never reported.",
-                    crate::humanize_token_count(usage.used_tokens),
-                    if usage.max_tokens > 0 {
-                        crate::humanize_token_count(usage.max_tokens)
-                    } else {
-                        "unknown".to_string()
+                    crate::humanize_token_count(used_tokens),
+                    match max_tokens {
+                        Some(max_tokens) => crate::humanize_token_count(max_tokens),
+                        None => "unknown".to_string(),
                     },
                     crate::humanize_token_count(usage.input_tokens),
                     crate::humanize_token_count(usage.output_tokens),

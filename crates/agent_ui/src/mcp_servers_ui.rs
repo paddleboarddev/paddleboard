@@ -374,7 +374,10 @@ impl McpServersView {
         let id_string = SharedString::from(context_server_id.0.clone());
 
         let provided_by_extension = configuration.as_ref().is_none_or(|config| {
-            matches!(config.as_ref(), ContextServerConfiguration::Extension { .. })
+            matches!(
+                config.as_ref(),
+                ContextServerConfiguration::Extension { .. }
+            )
         });
 
         let display_name = if provided_by_extension {
@@ -487,12 +490,10 @@ impl McpServersView {
                             .project
                             .context_servers
                             .entry(context_server_id.0)
-                            .or_insert_with(|| {
-                                settings::ContextServerSettingsContent::Extension {
-                                    enabled: is_enabled,
-                                    remote: false,
-                                    settings: serde_json::json!({}),
-                                }
+                            .or_insert_with(|| settings::ContextServerSettingsContent::Extension {
+                                enabled: is_enabled,
+                                remote: false,
+                                settings: serde_json::json!({}),
                             })
                             .set_enabled(is_enabled);
                     }
@@ -586,20 +587,13 @@ impl McpServersView {
                                     .size(IconSize::XSmall)
                                     .color(Color::Error),
                             )
-                            .child(
-                                Label::new(error)
-                                    .color(Color::Muted)
-                                    .size(LabelSize::Small),
-                            ),
+                            .child(Label::new(error).color(Color::Muted).size(LabelSize::Small)),
                     )
                     // PaddleBoard: link to the sandbox prereqs modal for sandbox-related errors.
                     .when(is_sandbox_error, |this| {
                         this.child(
                             Button::new(
-                                SharedString::from(format!(
-                                    "fix-prereqs-{}",
-                                    context_server_id.0
-                                )),
+                                SharedString::from(format!("fix-prereqs-{}", context_server_id.0)),
                                 "Fix Prerequisites",
                             )
                             .style(ButtonStyle::Outlined)
@@ -655,11 +649,15 @@ impl McpServersView {
         let tab_title = format!("MCP Logs: {}", context_server_id.0);
         let (log_text, line_rx) = {
             let store = context_server_store.read(cx);
-            let text = store.server_log(&context_server_id).map(|buf| {
-                buf.lock().ok().map(|lines| {
-                    lines.iter().cloned().collect::<Vec<_>>().join("")
-                }).unwrap_or_default()
-            }).unwrap_or_default();
+            let text = store
+                .server_log(&context_server_id)
+                .map(|buf| {
+                    buf.lock()
+                        .ok()
+                        .map(|lines| lines.iter().cloned().collect::<Vec<_>>().join(""))
+                        .unwrap_or_default()
+                })
+                .unwrap_or_default();
             let rx = store.server_log_receiver(&context_server_id);
             (text, rx)
         };
@@ -691,8 +689,7 @@ impl McpServersView {
 
             cx.update_window(window_handle, |_view, window, cx| {
                 let multibuffer = cx.new(|cx| {
-                    multi_buffer::MultiBuffer::singleton(buffer.clone(), cx)
-                        .with_title(tab_title)
+                    multi_buffer::MultiBuffer::singleton(buffer.clone(), cx).with_title(tab_title)
                 });
                 let editor_entity = cx.new(|cx| {
                     let mut editor_view =
@@ -916,8 +913,7 @@ impl Render for McpServersView {
                                     h_flex()
                                         .gap_3()
                                         .child(
-                                            Headline::new("MCP Servers")
-                                                .size(HeadlineSize::Large),
+                                            Headline::new("MCP Servers").size(HeadlineSize::Large),
                                         )
                                         .child(
                                             Label::new(format!("{running}/{total} running"))
@@ -934,56 +930,58 @@ impl Render for McpServersView {
                             .flex_wrap()
                             .gap_2()
                             .child(self.render_search(cx))
-                            .child(div().child(
-                                ToggleButtonGroup::single_row(
-                                    "mcp-filter-buttons",
-                                    [
-                                        ToggleButtonSimple::new(
-                                            "All",
-                                            cx.listener(|this, _event, _, cx| {
-                                                this.filter = McpFilter::All;
-                                                this.filter_servers(cx);
-                                                this.scroll_to_top(cx);
-                                            }),
-                                        ),
-                                        ToggleButtonSimple::new(
-                                            "Running",
-                                            cx.listener(|this, _event, _, cx| {
-                                                this.filter = McpFilter::Running;
-                                                this.filter_servers(cx);
-                                                this.scroll_to_top(cx);
-                                            }),
-                                        ),
-                                        ToggleButtonSimple::new(
-                                            "Stopped",
-                                            cx.listener(|this, _event, _, cx| {
-                                                this.filter = McpFilter::Stopped;
-                                                this.filter_servers(cx);
-                                                this.scroll_to_top(cx);
-                                            }),
-                                        ),
-                                        ToggleButtonSimple::new(
-                                            "Error",
-                                            cx.listener(|this, _event, _, cx| {
-                                                this.filter = McpFilter::Error;
-                                                this.filter_servers(cx);
-                                                this.scroll_to_top(cx);
-                                            }),
-                                        ),
-                                    ],
-                                )
-                                .style(ToggleButtonGroupStyle::Outlined)
-                                .size(ToggleButtonGroupSize::Custom(rems_from_px(30.0_f32)))
-                                .label_size(LabelSize::Default)
-                                .auto_width()
-                                .selected_index(match self.filter {
-                                    McpFilter::All => 0,
-                                    McpFilter::Running => 1,
-                                    McpFilter::Stopped => 2,
-                                    McpFilter::Error => 3,
-                                })
-                                .into_any_element(),
-                            )),
+                            .child(
+                                div().child(
+                                    ToggleButtonGroup::single_row(
+                                        "mcp-filter-buttons",
+                                        [
+                                            ToggleButtonSimple::new(
+                                                "All",
+                                                cx.listener(|this, _event, _, cx| {
+                                                    this.filter = McpFilter::All;
+                                                    this.filter_servers(cx);
+                                                    this.scroll_to_top(cx);
+                                                }),
+                                            ),
+                                            ToggleButtonSimple::new(
+                                                "Running",
+                                                cx.listener(|this, _event, _, cx| {
+                                                    this.filter = McpFilter::Running;
+                                                    this.filter_servers(cx);
+                                                    this.scroll_to_top(cx);
+                                                }),
+                                            ),
+                                            ToggleButtonSimple::new(
+                                                "Stopped",
+                                                cx.listener(|this, _event, _, cx| {
+                                                    this.filter = McpFilter::Stopped;
+                                                    this.filter_servers(cx);
+                                                    this.scroll_to_top(cx);
+                                                }),
+                                            ),
+                                            ToggleButtonSimple::new(
+                                                "Error",
+                                                cx.listener(|this, _event, _, cx| {
+                                                    this.filter = McpFilter::Error;
+                                                    this.filter_servers(cx);
+                                                    this.scroll_to_top(cx);
+                                                }),
+                                            ),
+                                        ],
+                                    )
+                                    .style(ToggleButtonGroupStyle::Outlined)
+                                    .size(ToggleButtonGroupSize::Custom(rems_from_px(30.0_f32)))
+                                    .label_size(LabelSize::Default)
+                                    .auto_width()
+                                    .selected_index(match self.filter {
+                                        McpFilter::All => 0,
+                                        McpFilter::Running => 1,
+                                        McpFilter::Stopped => 2,
+                                        McpFilter::Error => 3,
+                                    })
+                                    .into_any_element(),
+                                ),
+                            ),
                     ),
             )
             .child(v_flex().px_4().size_full().overflow_y_hidden().map(|this| {
@@ -994,10 +992,14 @@ impl Render for McpServersView {
                 } else {
                     let scroll_handle = &self.list;
                     this.child(
-                        uniform_list("mcp-server-entries", count, cx.processor(Self::render_servers))
-                            .flex_grow(1.)
-                            .pb_4()
-                            .track_scroll(scroll_handle),
+                        uniform_list(
+                            "mcp-server-entries",
+                            count,
+                            cx.processor(Self::render_servers),
+                        )
+                        .flex_grow(1.)
+                        .pb_4()
+                        .track_scroll(scroll_handle),
                     )
                     .vertical_scrollbar_for(scroll_handle, window, cx)
                     .into_any_element()
@@ -1097,10 +1099,7 @@ impl Render for McpStatusItem {
                         )
                     })
                     .on_click(|_, window, cx| {
-                        window.dispatch_action(
-                            paddleboard_actions::McpServers.boxed_clone(),
-                            cx,
-                        );
+                        window.dispatch_action(paddleboard_actions::McpServers.boxed_clone(), cx);
                     }),
             )
             .child(

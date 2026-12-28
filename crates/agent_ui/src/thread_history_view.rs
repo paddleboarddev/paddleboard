@@ -211,12 +211,12 @@ impl ThreadHistoryView {
                 const MAX_MATCHES: usize = 100;
 
                 let matches = fuzzy::match_strings(
-                    &candidates,
+                    std::sync::Arc::new(candidates),
                     &query,
                     false,
                     true,
                     MAX_MATCHES,
-                    &Default::default(),
+                    Default::default(),
                     executor,
                 )
                 .await;
@@ -748,9 +748,7 @@ impl RenderOnce for HistoryEntryElement {
 
                 move |_event, _window, _cx| {
                     let _ = (&conversation_view, &entry);
-                    log::warn!(
-                        "Opening a thread from per-agent history is currently disabled."
-                    );
+                    log::warn!("Opening a thread from per-agent history is currently disabled.");
                 }
             })
     }
