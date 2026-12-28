@@ -82,7 +82,7 @@ pub fn paddleboard_order_providers(providers: &mut [Arc<dyn LanguageModelProvide
 
 fn all_models(cx: &App) -> GroupedModels {
     let lm_registry = LanguageModelRegistry::global(cx).read(cx);
-    let mut providers = lm_registry.visible_providers();
+    let mut providers = lm_registry.providers();
     // PaddleBoard: match the agent settings provider order (cloud-hyperscaler group together).
     paddleboard_order_providers(&mut providers);
 
@@ -454,7 +454,7 @@ impl PickerDelegate for LanguageModelPickerDelegate {
 
         let configured_providers = language_model_registry
             .read(cx)
-            .visible_providers()
+            .providers()
             .into_iter()
             .filter(|provider| provider.is_authenticated(cx))
             .collect::<Vec<_>>();

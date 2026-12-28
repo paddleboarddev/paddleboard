@@ -1,5 +1,5 @@
 use agent_skills::{
-    AGENTS_DIR_NAME, GLOBAL_SKILLS_DIR_DISPLAY, MAX_SKILL_DESCRIPTION_LEN, MAX_SKILL_FILE_SIZE,
+    AGENTS_DIR_NAME, MAX_SKILL_DESCRIPTION_LEN, MAX_SKILL_FILE_SIZE,
     SKILL_FILE_NAME, SKILLS_DIR_NAME, SkillMetadata, global_skills_dir, parse_skill_file_content,
     slugify_skill_name, validate_description, validate_name,
 };
@@ -222,6 +222,7 @@ pub fn open_skill_creator(
                 },
             )
         })
+        .await
     })
 }
 
@@ -890,7 +891,7 @@ impl SkillCreator {
         let scope_hint: SharedString = match selected.as_ref() {
             Some(ScopeChoice::Global) => SharedString::from(format!(
                 "Available across every Zed project. \
-                Saved to {GLOBAL_SKILLS_DIR_DISPLAY}{sep}\u{2039}name\u{203A}{sep}{SKILL_FILE_NAME}."
+                Saved to ~/{AGENTS_DIR_NAME}/{SKILLS_DIR_NAME}{sep}\u{2039}name\u{203A}{sep}{SKILL_FILE_NAME}."
             )),
             Some(ScopeChoice::Project { root_name, .. }) => SharedString::from(format!(
                 "Only available when this project is open. \
