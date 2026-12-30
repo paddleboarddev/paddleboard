@@ -1347,10 +1347,13 @@ mod tests {
             cx.set_global(settings_store);
         });
 
+        // PaddleBoard: the project settings folder is `.paddleboard`, not `.zed`,
+        // so this test reads the name from `paths` instead of hardcoding it.
+        let settings_folder = paths::local_settings_folder_name();
         let fs = fs::FakeFs::new(cx.executor());
         fs.insert_tree(
             path!("/with_settings"),
-            json!({ ".zed": { "settings.json": "{}" } }),
+            json!({ settings_folder: { "settings.json": "{}" } }),
         )
         .await;
         fs.insert_tree(path!("/without_settings"), json!({ "main.rs": "" }))
@@ -1369,7 +1372,7 @@ mod tests {
             project.read_with(cx, |project, cx| sandbox_protected_paths(project, cx));
 
         for worktree_root in [path!("/with_settings"), path!("/without_settings")] {
-            for protected_folder in [".zed", ".git", project_skills_relative_path()] {
+            for protected_folder in [settings_folder, ".git", project_skills_relative_path()] {
                 let protected_path = Path::new(worktree_root).join(protected_folder);
                 assert!(
                     protected_paths.contains(&protected_path),
